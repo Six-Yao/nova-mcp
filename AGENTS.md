@@ -31,23 +31,27 @@
 1. 确认改动属于哪个模块；如果一个改动跨三个以上模块，先重新设计边界，而不是到处加 import。
 2. 不要在 `persistence` 之外写 SQL、import `pg`，也不要调用 `query.ts`/`statements/*`。
 3. 不要修改已应用的迁移。`nova.schema_migrations` 会校验 SHA-256；删表/删列/删数据必须
-   新建迁移，并在执行前备份和确认。
+   新建迁移，并在执行前备份和确认。新增迁移时同步更新 `test/unit/migrations.test.ts`
+   里的校验和快照，并读 `db/migrations/README.md`。
 4. 不要读取、打印或提交 `.env`、master key、密码、CASTGC、原始 token。
-5. 保留 `ref/`、`.agents/`、`NJU Always Login.txt` 和现有测试；删除测试需要用户明确确认。
+5. 保留 `ref/`、`NJU Always Login.txt` 和 `test/` 下的测试；删除或跳过测试需要用户明确确认。
 
 ## 4. 修改后必须执行
 
 ```bash
 npm run arch:check
-npm run typecheck
-npm test
+npm run typecheck   # src + test
+npm test            # 单元测试，不需要数据库
 ```
 
 涉及数据库、并发、OAuth 或退出逻辑时，再跑：
 
 ```bash
-npm run test:integration   # 需要一次性 PostgreSQL，默认 127.0.0.1:55432
+npm run test:integration   # NOVA_TEST_DATABASE_URL 指向一次性 PostgreSQL
 ```
+
+空库能否由 001→011 建成，只有跑过集成测试才能回答；没有数据库时它会明确 skip，
+不要把它当成通过。
 
 构建：
 

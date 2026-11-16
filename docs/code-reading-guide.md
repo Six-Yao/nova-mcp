@@ -169,20 +169,22 @@ claims。
 
 ```bash
 npm test                 # 单元测试，不需要数据库
-npm run test:integration # 需要真 PostgreSQL，默认 127.0.0.1:55432
+npm run test:integration # 需要 NOVA_TEST_DATABASE_URL 指向一次性 PostgreSQL
 npm run test:all
 ```
 
-|          | unit                              | integration                              |
-| -------- | --------------------------------- | ---------------------------------------- |
-| 数据库   | 无，`SessionService` 用假对象顶替 | 真 PostgreSQL + 真迁移                   |
-| CAS      | 真 `node:http` mock 或纯函数      | 真 HTTP mock + 生产版 `NjuCasClient`     |
-| 断言对象 | 单函数输出契约                    | 跨组件不变量（唯一性、原子性、凭证隔离） |
-| 挂了说明 | 这个函数坏了                      | 数据一致性坏了                           |
+| 文件                              | 覆盖                                                           |
+| --------------------------------- | -------------------------------------------------------------- |
+| `test/unit/core-config.test.ts`   | 配置默认值、必须项、HTTPS/Cookie/路径校验、密钥格式、DSN 脱敏  |
+| `test/unit/core-crypto.test.ts`   | AES-GCM 封装、签名 Cookie、令牌/指纹/HMAC                      |
+| `test/unit/core-errors.test.ts`   | `NovaError` → 公开错误的脱敏边界                              |
+| `test/unit/portal-pages.test.ts`  | 门户 HTML 转义                                                  |
+| `test/unit/migrations.test.ts`    | 已应用迁移的校验和快照；新增迁移必须同步更新                   |
+| `test/integration/schema.test.ts` | 空白库由 001→011 建成当前模型；无 `NOVA_TEST_DATABASE_URL` 时 skip |
 
-单元测试覆盖 CAS 客户端、HTTP 身份路径、配置、MCP 工具契约、门户 HTML 转义和密码学。
-集成测试覆盖登录、会话唯一性、OAuth discovery/DCR/PKCE/refresh 轮换、Agent 会话和退出。
-集成测试会 `TRUNCATE` 八张业务表；**不要指向生产库**。
+单元测试只碰纯函数和内存对象；集成测试只连 `NOVA_TEST_DATABASE_URL`，并会执行迁移，
+**不要指向生产库**。登录、并发会话、OAuth 轮换等端到端用例尚未随仓库提供，需要时在
+`test/integration/` 下补，并复用 `package.json` 里的脚本。
 
 ---
 
@@ -204,7 +206,7 @@ npm run test:all
 | `dist/`                      | 构建产物，看 `src`                                                  |
 | `.scratch/`                  | 本地一次性 PostgreSQL、抓包和实验数据，已 gitignore；不要提交或打包 |
 | `.env`、`.env~`、`..env.un~` | 本地密钥和编辑器备份；不要读取、提交或粘贴                          |
-| `ref/`、`.agents/`           | 参考材料，不是运行时代码                                            |
+| `ref/`                        | 参考材料，不是运行时代码                                            |
 
 配置以 `.env.example` 和 `src/core/config.ts` 为准。公开部署必须 HTTPS；
 `NOVA_MASTER_KEY` 必须独立备份，丢失后数据库里的 CASTGC 和所有令牌哈希都无法恢复。

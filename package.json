@@ -1,6 +1,6 @@
 {
   "name": "nova-mcp",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "description": "NJU unified-auth MCP server backed by PostgreSQL",
   "type": "module",
@@ -12,7 +12,7 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.test.json",
     "arch:check": "node scripts/check-architecture.mjs",
     "start": "node --env-file-if-exists=.env dist/index.js",
     "dev": "node --env-file-if-exists=.env --import tsx src/index.ts",

@@ -216,8 +216,8 @@ OAuth 不依赖 `Mcp-Session-Id`：每个请求都带 Bearer，适合无状态�
 依赖 Host 在同一个 MCP 会话中保存并回传响应头；如果 Host 每次请求都重新 `initialize`，
 会话登录无法工作。
 
-Nova 的集成测试用官方 `StreamableHTTPClientTransport` 在 `/mcp?session=1` 上跑通了
-`initialize → nju_login → 后续 tools/call`，并用标准 OAuth 客户端验证了 `/mcp` 上的发现、
+协议层用官方 `StreamableHTTPClientTransport` 即可完成 `/mcp?session=1` 上的
+`initialize → nju_login → 后续 tools/call`，标准 OAuth 客户端也能完成 `/mcp` 上的发现、
 DCR、PKCE、授权码、刷新轮换和吊销。这不等于每个 Host 的产品实现都正确，仍建议在目标
 Host 上做一次真实登录验证。
 
@@ -613,76 +613,54 @@ OAuth 授权页同样会显示客户端名称、回调主机和权限。只批�
 
 ## 升级与迁移
 
-升级前先备份数据库和 master key。迁移由 `db/migrations` 顺序执行，已应用的迁移会校验
-校验和，不要修改历史迁移文件。
+升级前先备份数据库和 `NOVA_MASTER_KEY`。迁移是 append-only 的，已应用的迁移会校验
+SHA-256，改表改数据都写新文件；每个迁移做了什么、空白库上如何执行，见
+[`db/migrations/README.md`](db/migrations/README.md)。
+
+**全新部署**（空库）：
 
 ```bash
-npm ci
-npm run build
-
-# 迁移角色；Docker 部署则用 docker compose run --rm migrate
-DATABASE_URL=postgres://nova_migrator:...@db:5432/nova_mcp \
-  NOVA_DB_SSL=require npm run migrate:prod
-
-# 每次迁移后，以 bootstrap 超级用户连接目标库重跑授权
+# 1. 集群级角色、数据库、schema（超级用户，只需一次）
+psql -v ON_ERROR_STOP=1 -v db_name=nova_mcp -v migrator_password=... \
+  -v gateway_password=... -v readonly_password=... -f db/bootstrap.sql
+# 2. 建表（nova_migrator）；Docker 部署用 docker compose run --rm migrate
+DATABASE_URL=postgres://nova_migrator:...@db:5432/nova_mcp npm run migrate:prod
+# 3. 所有权与授权（超级用户）
 psql "postgres://ADMIN@db:5432/nova_mcp" -v ON_ERROR_STOP=1 -f db/grants.sql
 ```
 
-`007_agent_sessions.sql` 是增量迁移：
+**已有部署**：跑 `npm run migrate:prod`，然后**每次**迁移批次后都要以 bootstrap 超级用户
+重跑 `db/grants.sql`。`010` / `011` 之后尤其必要，否则函数/视图所有权、`SET LOCAL ROLE`
+所需授权和 people 自助视图不会生效。
 
-- 新增 `nova.agent_sessions` 和 `nova.agent_login_requests`；
-- 允许 `nova.nju_sessions.castgc_sealed` 为 `null`，并在 `invalid` / `logged_out` /
-  `superseded` 状态下清除旧密文；
-- 给 `nova.events` 增加 `agent_session_id`。
+`002`–`009` 含从 v0.1/v0.2 收敛过来的回填和清理；在全新的数据库上它们匹配 0 行，是
+no-op，保留它们是为了让已有库沿同一条链升级。删掉会让空白库装不起来。
 
-`008_oauth.sql` 增加 OAuth 授权服务器所需的三张表：
+### 从 v0.2 升级
 
-- `nova.oauth_clients`：DCR 注册的公开客户端；
-- `nova.oauth_authorization_codes`：一次性授权码，只存哈希；
-- `nova.oauth_tokens`：access / refresh token，只存哈希。
-
-`009_remove_legacy.sql` 彻底移除旧认证模型：
-
-- 删除 `nova.connections` 表及 `nova.events.connection_id`，静态连接令牌不再被接受；
-- 删除 `users.kind` / `users.slug` 及仅用于迁移数据的 `local` / `legacy` 伪用户。
-
-`010_people.sql` 增加数据库级个人资料隔离：
-
-- 新增 `people` schema：`person`、`person_profile`、`person_contact`、`person_identity`、
-  `db_principal`；
-- `nova.users` 写入通过触发器同步到 `people.person`/`person_profile`；
-- `people.record_identity()` 写规范化资料，`people.ensure_principal()` 创建
-  `u_<32 hex>` 子角色并授权给 `nova_gateway`；
-- 新增三个 `security_barrier` 自助视图，只授予 `app_user`，不授予 people 基表。
-
-`011_people_self_access.sql` 增加 `people.principal_for_person(uuid)`：网关只能通过它查询
-当前 person 的 opaque 子角色，函数本身不会 provisioning 或重新启用 principal。
-
-历史迁移保持原样，新的数据库按 001→011 顺序创建。已有数据库补跑 010 和 011 后，**必须**
-以 bootstrap 超级用户执行 `db/grants.sql`，否则函数/视图所有权、`SET LOCAL ROLE` 所需
-授权和 010 的视图/`ensure_principal` 策略不会生效。
-
-升级到该版本后，旧的 `nova_conn_…` / `nova_pat_…` 配置会得到 `401`，必须改为 OAuth
-（`/mcp`）或浏览器会话（`/mcp?session=1`）。旧令牌无法迁移，也不会被恢复。Host 需要
-重新发现 OAuth 元数据，或重新 `initialize` 获取新的 `Mcp-Session-Id`。
+当前版本 `0.3.0`（迁移 001–011）。旧的 `nova_conn_…` / `nova_pat_…` 配置会得到
+`401`，必须改为 OAuth（`/mcp`）或浏览器会话（`/mcp?session=1`）；旧令牌无法迁移，
+也不会被恢复。Host 需要重新发现 OAuth 元数据，或重新 `initialize` 获取新的
+`Mcp-Session-Id`。
 
 ---
 
 ## 开发与测试
 
 ```bash
-npm run typecheck
+npm run arch:check       # 模块边界；npm test 会先自动跑一次
+npm run typecheck        # src + test
 npm test                 # 单元测试，不需要数据库
-npm run build
 npm run test:integration # 需要 NOVA_TEST_DATABASE_URL 指向一次性测试库
+npm run build
 ```
 
-集成测试会清空 `nova.events`、`nova.oauth_tokens`、`nova.oauth_authorization_codes`、
-`nova.oauth_clients`、`nova.agent_login_requests`、`nova.agent_sessions`、
-`nova.nju_sessions`、`nova.users`，**不要指向生产库**。测试覆盖密码加密、首次登录、
-重复登录替代旧会话、并发登录、CAS 校验、`/mcp?session=1` 上的 initialize → nju_login →
-绑定 → 退出、登录失效后的重新授权、门户登录，以及 `/mcp` 上 OAuth 的发现、DCR、PKCE、
-授权码重放、错误 resource、refresh 轮换和退出吊销。
+单元测试覆盖配置解析与校验、AES-GCM 密钥封装、签名 Cookie、令牌与指纹、错误脱敏、
+HTML 转义，以及一份已应用迁移的校验和快照。集成测试在一次性库上验证 001→011 能从空白库
+建成当前模型；没有设置 `NOVA_TEST_DATABASE_URL` 时整组跳过，不会假绿。
+
+登录、并发会话、OAuth 轮换等端到端用例目前不在仓库里。补测试时放进 `test/integration/`，
+并使用独立的一次性库；**不要指向生产库**。
 
 ---
 

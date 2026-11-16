@@ -72,6 +72,26 @@ const DEFAULT_USER_AGENT =
   'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 ' +
   '(KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1';
 
+/**
+ * Version reported in logs and health output. It is read from the shipped
+ * manifest so `node dist/index.js` and `npm run dev` cannot drift apart; the
+ * previous npm-env-only fallback froze at whatever value was hardcoded here.
+ */
+const PACKAGE_VERSION = readPackageVersion();
+
+function readPackageVersion(): string {
+  try {
+    const manifest = JSON.parse(
+      readFileSync(new URL('../../package.json', import.meta.url), 'utf8'),
+    ) as { version?: unknown };
+    return typeof manifest.version === 'string' && manifest.version.trim() !== ''
+      ? manifest.version.trim()
+      : 'unknown';
+  } catch {
+    return 'unknown';
+  }
+}
+
 export function parseMasterKey(raw: string): Buffer {
   const value = raw.trim();
   if (value.length === 0) throw configError('NOVA_MASTER_KEY is empty.');
@@ -375,7 +395,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       backoffMaxSeconds: readInt(env, 'NOVA_KEEPALIVE_BACKOFF_MAX_SECONDS', 3600, 60, 86_400),
     },
     packageRoot,
-    version: env.npm_package_version?.trim() || '0.2.0',
+    version: PACKAGE_VERSION,
   };
 }
 
