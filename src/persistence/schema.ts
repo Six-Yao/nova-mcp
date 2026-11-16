@@ -1,0 +1,16 @@
+/** Schema-qualified relations. They are tables today; future views can be added
+ * here because the query builders only need a relation name. User input never
+ * reaches these values.
+ */
+export const TABLES = {
+  users: 'nova.users',
+  sessions: 'nova.nju_sessions',
+  agentSessions: 'nova.agent_sessions',
+  agentLoginRequests: 'nova.agent_login_requests',
+  oauthClients: 'nova.oauth_clients',
+  oauthAuthorizationCodes: 'nova.oauth_authorization_codes',
+  oauthTokens: 'nova.oauth_tokens',
+  events: 'nova.events',
+} as const;
+
+export type TableName = (typeof TABLES)[keyof typeof TABLES];

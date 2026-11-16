@@ -1,1 +1,27 @@
+# dependencies
+node_modules/
 
+# build output
+dist/
+*.tsbuildinfo
+*.vsix
+.mcpb
+
+# local npm cache (the sandbox home is read-only, so keep it here)
+.npm-cache/
+
+# secrets / local overrides
+.env
+.env*
+!.env.example
+!.env.docker.example
+..env*
+credentials.json
+secrets/
+*.pem
+
+# local recon / disposable PostgreSQL
+.scratch/
+
+ref/
+test/

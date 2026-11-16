@@ -1,0 +1,109 @@
+name: nova-mcp
+
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: nova_bootstrap
+      POSTGRES_PASSWORD: ${POSTGRES_BOOTSTRAP_PASSWORD:?set POSTGRES_BOOTSTRAP_PASSWORD in .env.docker}
+      POSTGRES_DB: postgres
+      NOVA_MIGRATOR_DB_PASSWORD: ${NOVA_MIGRATOR_DB_PASSWORD:?set NOVA_MIGRATOR_DB_PASSWORD in .env.docker}
+      NOVA_APP_DB_PASSWORD: ${NOVA_APP_DB_PASSWORD:?set NOVA_APP_DB_PASSWORD in .env.docker}
+      NOVA_READONLY_DB_PASSWORD: ${NOVA_READONLY_DB_PASSWORD:?set NOVA_READONLY_DB_PASSWORD in .env.docker}
+    volumes:
+      - nova_pgdata:/var/lib/postgresql/data
+      - ./db/bootstrap.sql:/opt/nova/bootstrap.sql:ro
+      - ./docker/postgres/init/01-bootstrap.sh:/docker-entrypoint-initdb.d/01-bootstrap.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U nova_bootstrap -d postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    networks:
+      - backend
+    # Deliberately no ports: PostgreSQL is reachable only on the private
+    # Compose network.
+
+  migrate:
+    image: nova-mcp:local
+    build:
+      context: .
+      target: runtime
+    command: ["node", "dist/persistence/migrate-cli.js"]
+    environment:
+      DATABASE_URL: postgres://nova_migrator:${NOVA_MIGRATOR_DB_PASSWORD}@db:5432/nova_mcp
+      NOVA_DB_AUTO_MIGRATE: "false"
+      NOVA_DB_POOL_MAX: "2"
+      NOVA_LOG_LEVEL: info
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: "no"
+    networks:
+      - backend
+
+  db-grants:
+    image: postgres:17-alpine
+    command: ["psql", "-v", "ON_ERROR_STOP=1", "-f", "/db/grants.sql"]
+    environment:
+      PGHOST: db
+      PGPORT: "5432"
+      PGUSER: nova_bootstrap
+      PGPASSWORD: ${POSTGRES_BOOTSTRAP_PASSWORD}
+      PGDATABASE: nova_mcp
+    volumes:
+      - ./db/grants.sql:/db/grants.sql:ro
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: "no"
+    networks:
+      - backend
+
+  app:
+    image: nova-mcp:local
+    build:
+      context: .
+      target: runtime
+    restart: unless-stopped
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    stop_grace_period: 30s
+    environment:
+      DATABASE_URL: postgres://nova_gateway:${NOVA_APP_DB_PASSWORD}@db:5432/nova_mcp
+      NOVA_DB_AUTO_MIGRATE: "false"
+      NOVA_DB_POOL_MAX: "10"
+      NOVA_DB_SSL: ${NOVA_DB_SSL:-disable}
+      NOVA_MASTER_KEY: ${NOVA_MASTER_KEY:?set NOVA_MASTER_KEY in .env.docker}
+      NOVA_HTTP_HOST: 0.0.0.0
+      NOVA_HTTP_PORT: "3927"
+      NOVA_PUBLIC_BASE_URL: ${NOVA_PUBLIC_BASE_URL:?set NOVA_PUBLIC_BASE_URL in .env.docker}
+      NOVA_COOKIE_SECURE: ${NOVA_COOKIE_SECURE:-true}
+      NOVA_TRUST_PROXY: ${NOVA_TRUST_PROXY:-true}
+      NOVA_PUBLIC_ALLOW_INSECURE: ${NOVA_PUBLIC_ALLOW_INSECURE:-false}
+      NOVA_LOG_LEVEL: ${NOVA_LOG_LEVEL:-info}
+    ports:
+      - "${NOVA_BIND_ADDRESS:-127.0.0.1}:3927:3927"
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+      db-grants:
+        condition: service_completed_successfully
+    networks:
+      - backend
+
+volumes:
+  nova_pgdata:
+
+networks:
+  backend:
+    driver: bridge

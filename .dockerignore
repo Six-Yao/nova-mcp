@@ -1,0 +1,17 @@
+.git
+.gitignore
+node_modules
+dist
+coverage
+test
+ref
+.agents
+.scratch
+.env
+.env.*
+docs
+*.md
+AGENTS.md
+Dockerfile
+.dockerignore
+compose.yaml
