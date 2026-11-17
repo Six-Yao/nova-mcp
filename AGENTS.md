@@ -1,8 +1,16 @@
 # Nova MCP 维护指南（给 Agent）
 
 本文件是进入仓库的默认工作协议。先读本文件，再只读自己负责的模块。
+项目核心内容：通过南京大学统一认证接入 MCP，再基于此管理可用的子 MCP
+即：基于校内统一身份认证的 MCP 服务构建，在服务器上搭建 MCP 服务集群，集群支持部署第三方开发的 MCP
 
-## 1. 只读自己负责的模块
+## 1. 设计原则
+
+模块化组装、编程，通过标准的接口文档通信
+凡涉及不确定的、需要测试的、需要迁移兼容旧代码的，与开发者讨论，开发者会进行配合，禁止自己执行命令随意行动，防范过度兼容导致代码臃肿
+云端更新后，将会通过共享终端进行操作，禁止在其余地方与云服务器通信
+
+## 2. 开工前：只读自己负责的模块
 
 | 模块          | 目录               | 公开入口              | 负责内容                                             |
 | ------------- | ------------------ | --------------------- | ---------------------------------------------------- |
@@ -15,10 +23,9 @@
 | server        | `src/server/`      | `src/server/api.ts`   | HTTP 监听、路由、生命周期                            |
 | composition   | `src/index.ts`     | —                     | 只做装配和进程生命周期                               |
 
-不要为了“了解上下文”通读全部 `src/`。先读目标模块的 `README.md` 和 `api.ts`，再按调用链
-读内部文件。跨模块只允许 import 对方的 `api.ts`。
+先读目标模块的 `README.md` 和 `api.ts`，再按调用链读内部文件。跨模块只允许 import 对方的 `api.ts`。
 
-## 2. 架构与安全文档
+## 3. 架构与安全文档
 
 - `docs/architecture.md`：模块边界、依赖矩阵、持久化分层、契约注入。
 - `docs/invariants.md`：密钥、会话、OAuth、数据库、HTTP 的不变量。
@@ -26,41 +33,11 @@
 - `docs/database-permissions.md`：数据库权限和用户隔离。
 - `docs/managed-mcp.md`：受管 MCP 的下游契约。
 
-## 3. 修改前
+## 4. 修改前
 
-1. 确认改动属于哪个模块；如果一个改动跨三个以上模块，先重新设计边界，而不是到处加 import。
-2. 不要在 `persistence` 之外写 SQL、import `pg`，也不要调用 `query.ts`/`statements/*`。
-3. `db/migrations/001_init.sql` 是唯一的空库基线，没有历史升级链。不要修改已经应用过的
-   基线；`nova.schema_migrations` 会校验 SHA-256。需要改表时追加 `002_*.sql`，同步更新
-   `test/unit/migrations.test.ts` 的校验和，并读 `db/migrations/README.md`。旧库必须重建，
-   不能靠基线“升级”。
-4. 不要读取、打印或提交 `.env`、master key、密码、CASTGC、原始 token。
-5. 保留 `ref/`、`NJU Always Login.txt` 和 `test/` 下的测试；删除或跳过测试需要用户明确确认。
-
-## 4. 修改后必须执行
-
-```bash
-npm run arch:check
-npm run typecheck   # src + test
-npm test            # 单元测试，不需要数据库
-```
-
-涉及数据库、并发、OAuth 或退出逻辑时，再跑：
-
-```bash
-npm run test:integration   # NOVA_TEST_DATABASE_URL 指向一次性 PostgreSQL
-```
-
-空库能否由 `001_init.sql` 建成，只有跑过集成测试才能回答；没有数据库时它会明确 skip，
-不要把它当成通过。
-
-构建：
-
-```bash
-npm run build
-```
-
-不要在未验证的情况下声称测试通过。行数不是目标；边界清晰、行为不变才是。
+1. 确认改动属于哪个模块；如果一个改动跨三个以上模块，先重新设计边界，与开发者讨论。
+2. 禁止读取、打印或提交 `.env`、master key、密码、CASTGC、原始 token。
+3. `test/` 下的测试不再需要后即删除，保持仓库整洁
 
 ## 5. 模块规则速查
 
@@ -74,10 +51,3 @@ npm run build
 - `server` 只做路由和生命周期，不写业务规则。
 - 新页面放 `portal`，新 MCP 工具放 `mcp`，新 HTTP 路由放 `server`，新表/查询放
   `persistence` + 新迁移。
-
-## 6. 运行时注意
-
-- 默认端口 `3927`；门户 `http://localhost:3927`，MCP `http://localhost:3927/mcp`。
-- `NOVA_MASTER_KEY` 不可替换；换 key 会让 CASTGC、token 哈希和签名全部失效。
-- 同一用户只允许一个活跃 NJU 会话；Agent state 和 OAuth code 都是一次性。
-- 不要启动替代服务或改端口来“绕过”现有实例；需要重启时先确认当前进程和构建版本。
