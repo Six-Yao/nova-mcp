@@ -230,7 +230,7 @@ select people.principal_for_person('<active-person-uuid>');              -- u_�
   bootstrap/grants 重建基础角色，用户下次登录时 `ensure_principal` 会补建自己的子角色。
 - **TLS**：云数据库用内网地址；跨网络必须 `NOVA_DB_SSL=require`，默认校验证书。不要用
   `NOVA_DB_SSL_REJECT_UNAUTHORIZED=false` 长期绕过。
-- **迁移**：当前只有空库基线 `001_init.sql`；上线后只追加，不改已应用文件；
+- **迁移**：全新安装使用空库基线 `001_init.sql` 和 `002_managed_mcp.sql`；上线后只追加，不改已应用文件；
   `nova.schema_migrations` 有 SHA-256 校验。people 视图/函数策略由 `db/grants.sql`
   幂等替换；不要把策略 DDL 再写进基线或新迁移，否则会因 NOLOGIN owner 无法替换而失败。
 - **审计**：`people` 的读取目前没有逐行审计；需要合规审计时在网关层记录“哪个 person

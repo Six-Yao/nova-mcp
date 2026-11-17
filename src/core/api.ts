@@ -34,6 +34,7 @@ export {
   headerValue,
   readCookie,
   readForm,
+  readBody,
   readJsonBody,
   redirect,
   sendHtml,

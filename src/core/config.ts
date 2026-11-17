@@ -232,7 +232,23 @@ function normalizeHttpPath(value: string): string {
     throw configError('NOVA_HTTP_PATH must not contain whitespace, backslashes, controls, query or fragment.');
   }
   if (value.length > 256) throw configError('NOVA_HTTP_PATH must be at most 256 characters.');
-  return value;
+  if (value.startsWith('//')) {
+    throw configError('NOVA_HTTP_PATH must start with a single /; protocol-relative paths are not allowed.');
+  }
+  // `new URL(path, base)` normalizes dot segments. Reject them instead of
+  // accepting a path that the HTTP router can never match.
+  if (value.split('/').some((segment) => segment === '.' || segment === '..')) {
+    throw configError('NOVA_HTTP_PATH must not contain . or .. path segments.');
+  }
+  // A trailing slash is almost always an operator typo. Strip it so the exact
+  // MCP route and the `/mcp/<slug>` prefix agree.
+  const normalized = value.replace(/\/+$/, '');
+  // `/` would collide with the portal home page and make every managed route
+  // start with `//`; reject it instead of accepting an unreachable config.
+  if (!normalized) {
+    throw configError('NOVA_HTTP_PATH must not be the site root; use a dedicated prefix such as /mcp.');
+  }
+  return normalized;
 }
 
 export function isLoopbackHost(host: string): boolean {

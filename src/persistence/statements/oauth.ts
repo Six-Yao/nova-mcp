@@ -6,6 +6,7 @@ import type {
   NewOAuthTokenInput,
   OAuthAuthorizationCodeRow,
   OAuthClientRow,
+  OAuthClientGrantRow,
   OAuthTokenRow,
 } from '../types.js';
 import { authUserProjection, EXPIRED_PREDICATE } from './shared.js';
@@ -163,6 +164,23 @@ export function oauthStatements(q: QueryBuilder) {
         'user_id = $1 and revoked_at is null and expires_at > now()',
         [userId],
         'client_id',
+      );
+    },
+
+    oauthClientGrantsForUser(userId: string) {
+      return q.raw<OAuthClientGrantRow>(
+        `select t.client_id,
+                c.client_name,
+                min(t.created_at) as first_granted_at,
+                max(t.last_used_at) as last_used_at
+           from ${TABLES.oauthTokens} t
+           join ${TABLES.oauthClients} c on c.client_id = t.client_id
+          where t.user_id = $1
+            and t.revoked_at is null
+            and t.expires_at > now()
+          group by t.client_id, c.client_name
+          order by max(t.last_used_at) desc nulls last, t.client_id`,
+        [userId],
       );
     },
 

@@ -22,6 +22,8 @@ export interface UserSummary {
  */
 export interface AgentSessionRef {
   id: string;
+  /** Persistent Agent row, once this transport session has completed login. */
+  agent_id: string | null;
   client_name: string | null;
   client_version: string | null;
 }

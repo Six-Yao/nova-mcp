@@ -192,7 +192,20 @@ test('the HTTP path must be a safe absolute path', () => {
     configError(() => loadConfig(env({ NOVA_HTTP_PATH: '/mcp?x=1' }))).message,
     /must not contain/,
   );
+  assert.match(
+    configError(() => loadConfig(env({ NOVA_HTTP_PATH: '/' }))).message,
+    /must not be the site root/,
+  );
+  assert.match(
+    configError(() => loadConfig(env({ NOVA_HTTP_PATH: '//evil.example/mcp' }))).message,
+    /must start with a single/,
+  );
+  assert.match(
+    configError(() => loadConfig(env({ NOVA_HTTP_PATH: '/custom/../mcp' }))).message,
+    /must not contain \. or \.\./,
+  );
   assert.equal(loadConfig(env({ NOVA_HTTP_PATH: '/custom/mcp' })).http.path, '/custom/mcp');
+  assert.equal(loadConfig(env({ NOVA_HTTP_PATH: '/custom/mcp/' })).http.path, '/custom/mcp');
 });
 
 test('strict booleans and bounded integers reject typos instead of guessing', () => {

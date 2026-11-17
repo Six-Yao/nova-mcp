@@ -22,6 +22,10 @@
 3. `Mcp-Session-Id` 是 Nova 自己的 `agent_sessions` 行，不是 SDK 的协议会话。SDK transport
    使用 `sessionIdGenerator: undefined`。
 4. 门户 Cookie 只证明浏览器登录态，不能访问 `/mcp`。
+5. 受管 MCP 的访问必须同时满足：有效身份、active 南大会话、未撤销的 principal 安装、
+   身份属性要求。代理每个请求都重新检查，卸载立即生效。
+6. 受管 MCP 安装按 principal 隔离：Agent 用 `nova.agents.id`，OAuth 客户端用
+   `client_id`；不能跨 principal 共享或冒充。
 
 ## OAuth
 
@@ -30,12 +34,24 @@
 3. 每个 access token 校验都要求用户仍有活跃 NJU 会话；CAS 失效后 refresh 不能无限续命。
 4. 退出登录会吊销该用户所有 OAuth token 和 Agent 绑定，并清 NJU 会话。
 
+## 受管 MCP
+
+1. 只有 `published` 的注册项会出现在目录并被代理；上游 URL 只在服务端使用。
+2. `/mcp/<slug>` 只把短期断言和协议头转发给上游；客户端 Authorization、Cookie、
+   `Mcp-Session-Id` 必须剥离。
+3. 上游 `Mcp-Session-Id` 用 AES-256-GCM 封存，AAD 绑定 `managed_mcp_sessions.id`；
+   原始值不能写日志或返回浏览器。
+4. 断言只包含 `sub`、`nju_sub`、`scope`、`agent_id` 等必要 claims，不包含姓名、CASTGC、
+   Cookie 或原始 token。
+5. 卸载软撤销安装并删除该用户在该 MCP 上属于这个 principal 的代理会话；OAuth client_id
+   是全局的，删除条件必须带 `user_id`。已经签发的短期断言只能等过期，不能被网关召回。
+
 ## 数据库
 
 1. `nova` 和 `people` schema 由空库基线 `db/migrations/001_init.sql` 建立；已应用基线的
    SHA-256 被 `nova.schema_migrations` 记录，禁止修改。
-2. 新迁移只能追加。删表/删列/删数据要先备份并明确确认。历史 `002`–`011` 已删除，旧库
-   没有原地升级路径，只能重建。
+2. 新迁移只能追加。删表/删列/删数据要先备份并明确确认。历史 `002`–`011` 旧链已删除；
+   现在的 `002_managed_mcp.sql` 是新的受管 MCP 迁移。旧库没有原地升级路径，只能重建。
 3. 后台保活使用 `FOR UPDATE SKIP LOCKED` 和 lease；多副本不能重复处理同一会话。
 4. 持久身份链是 `users 1:n agents 1:n agent_sessions`。`agent_sessions.agent_id` 可以为空
    （尚未绑定/旧连接）；`events.agent_id` 记录持久 Agent，`agent_session_id` 只记录连接。

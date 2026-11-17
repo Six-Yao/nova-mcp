@@ -69,6 +69,9 @@ test('the baseline contains the current model', { skip }, async () => {
       'oauth_clients',
       'oauth_authorization_codes',
       'oauth_tokens',
+      'managed_mcps',
+      'managed_mcp_installations',
+      'managed_mcp_sessions',
       'events',
       'schema_migrations',
     ]) {
@@ -83,7 +86,10 @@ test('the baseline contains the current model', { skip }, async () => {
     const columns = await pool.query<{ table_name: string; column_name: string }>(
       `select table_name, column_name from information_schema.columns
         where table_schema = 'nova'
-          and table_name in ('agents', 'agent_sessions', 'events')
+          and table_name in (
+            'agents', 'agent_sessions', 'events',
+            'managed_mcps', 'managed_mcp_installations', 'managed_mcp_sessions'
+          )
         order by table_name, ordinal_position`,
     );
     const columnNames = new Set(columns.rows.map((row) => `${row.table_name}.${row.column_name}`));
@@ -93,6 +99,10 @@ test('the baseline contains the current model', { skip }, async () => {
       'agents.name',
       'agent_sessions.agent_id',
       'events.agent_id',
+      'managed_mcps.slug',
+      'managed_mcps.upstream_url',
+      'managed_mcp_installations.principal_kind',
+      'managed_mcp_sessions.upstream_session_sealed',
     ]) {
       assert.ok(columnNames.has(column), `nova.${column} is missing`);
     }

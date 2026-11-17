@@ -7,6 +7,9 @@
  */
 import type {
   NewAgentLoginRequestInput,
+  NewManagedMcpInput,
+  NewManagedMcpInstallationInput,
+  NewManagedMcpSessionInput,
   NewAgentSessionInput,
   NewOAuthAuthorizationCodeInput,
   NewOAuthClientInput,
@@ -15,11 +18,17 @@ import type {
   EventInput,
 } from './types.js';
 import type {
+  AgentRecord,
   AgentSessionRecord,
   FoundAgentLoginRequest,
   FoundAgentSession,
   FoundOAuthToken,
+  ManagedMcpInstallationRecord,
+  ManagedMcpInstallationViewRecord,
+  ManagedMcpRecord,
+  ManagedMcpSessionRecord,
   OAuthAuthorizationCodeRecord,
+  OAuthClientGrantRecord,
   OAuthClientRecord,
   PersonSelfRecord,
   SessionRecord,
@@ -32,11 +41,17 @@ export { assertDatabaseProvisioned } from './provisioning.js';
 export { runMigrations } from './migrate.js';
 export type { MigrationOptions, MigrationResult } from './migrate.js';
 export type {
+  AgentRecord,
   AgentSessionRecord,
   FoundAgentLoginRequest,
   FoundAgentSession,
   FoundOAuthToken,
+  ManagedMcpInstallationRecord,
+  ManagedMcpInstallationViewRecord,
+  ManagedMcpRecord,
+  ManagedMcpSessionRecord,
   OAuthAuthorizationCodeRecord,
+  OAuthClientGrantRecord,
   OAuthClientRecord,
   OAuthTokenRecord,
   PersonSelfRecord,
@@ -62,6 +77,7 @@ export interface UserStore extends UserReader {
     displayName: string | null,
   ): Promise<UserRecord>;
   touchUser(userId: string): Promise<void>;
+  getUserIdentity(userId: string): Promise<Record<string, string | string[]>>;
 }
 
 export interface SessionReader {
@@ -90,7 +106,13 @@ export interface AgentStore {
   createAgentSession(input: NewAgentSessionInput): Promise<AgentSessionRecord>;
   findAgentSessionByHash(hash: Buffer): Promise<FoundAgentSession | null>;
   touchAgentSession(sessionId: string): Promise<void>;
-  bindAgentSessionUser(sessionId: string, userId: string): Promise<AgentSessionRecord | null>;
+  bindAgentSessionUser(
+    sessionId: string,
+    userId: string,
+    agentName: string,
+  ): Promise<AgentSessionRecord | null>;
+  listActiveAgents(userId: string): Promise<AgentRecord[]>;
+  findActiveAgent(userId: string, agentId: string): Promise<AgentRecord | null>;
   clearAgentLoginRequestsForUser(userId: string): Promise<void>;
   clearAgentSessionsForUser(userId: string): Promise<number>;
   revokeAgentSession(sessionId: string): Promise<boolean>;
@@ -102,6 +124,46 @@ export interface AgentStore {
   deleteExpiredAgentSessions(
     graceSeconds?: number,
   ): Promise<{ sessions: number; loginRequests: number }>;
+}
+
+export interface ManagedMcpStore {
+  upsertManagedMcp(input: NewManagedMcpInput): Promise<ManagedMcpRecord>;
+  listPublishedManagedMcps(): Promise<ManagedMcpRecord[]>;
+  findManagedMcpBySlug(slug: string): Promise<ManagedMcpRecord | null>;
+  findManagedMcpByAudience(audience: string): Promise<ManagedMcpRecord | null>;
+  findActiveInstallation(
+    managedMcpId: string,
+    principalKind: 'agent' | 'oauth_client',
+    principalId: string,
+    userId: string,
+  ): Promise<ManagedMcpInstallationRecord | null>;
+  listInstallationsForUser(userId: string): Promise<ManagedMcpInstallationViewRecord[]>;
+  installManagedMcp(
+    input: NewManagedMcpInstallationInput,
+  ): Promise<ManagedMcpInstallationRecord>;
+  revokeManagedMcpInstallation(
+    managedMcpId: string,
+    principalKind: 'agent' | 'oauth_client',
+    principalId: string,
+    userId: string,
+  ): Promise<boolean>;
+  createManagedMcpSession(input: NewManagedMcpSessionInput): Promise<ManagedMcpSessionRecord>;
+  findManagedMcpSession(
+    hash: Buffer,
+    managedMcpId: string,
+  ): Promise<ManagedMcpSessionRecord | null>;
+  touchManagedMcpSession(sessionId: string): Promise<void>;
+  updateManagedMcpSessionUpstream(
+    sessionId: string,
+    sealed: string | null,
+  ): Promise<ManagedMcpSessionRecord | null>;
+  deleteManagedMcpSession(hash: Buffer, managedMcpId: string): Promise<number>;
+  deleteManagedMcpSessionsForAgentSession(agentSessionId: string): Promise<number>;
+  deleteExpiredManagedMcpSessions(graceSeconds?: number): Promise<number>;
+}
+
+export interface OAuthClientGrantStore {
+  listOAuthClientGrants(userId: string): Promise<OAuthClientGrantRecord[]>;
 }
 
 export interface EventStore {
@@ -119,7 +181,14 @@ export interface PersonSelfReader {
 }
 
 /** Everything the auth module needs. */
-export interface AuthStore extends UserStore, SessionStore, AgentStore, EventStore, PersonSelfReader {}
+export interface AuthStore
+  extends UserStore,
+    SessionStore,
+    AgentStore,
+    EventStore,
+    PersonSelfReader,
+    ManagedMcpStore,
+    OAuthClientGrantStore {}
 
 export interface OAuthRepository {
   createOAuthClient(input: NewOAuthClientInput): Promise<OAuthClientRecord>;

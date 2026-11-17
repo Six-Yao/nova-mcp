@@ -1,6 +1,7 @@
 import { createQueryBuilder, type Queryable } from '../query.js';
 import { agentStatements } from './agents.js';
 import { eventStatements } from './events.js';
+import { managedMcpStatements } from './managedMcp.js';
 import { oauthStatements } from './oauth.js';
 import { peopleStatements } from './people.js';
 import { sessionStatements } from './sessions.js';
@@ -19,6 +20,7 @@ export function createStatements(db: Queryable) {
     ...agentStatements(q),
     ...oauthStatements(q),
     ...eventStatements(q),
+    ...managedMcpStatements(q),
   };
 }
 

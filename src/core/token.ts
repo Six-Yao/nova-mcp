@@ -5,6 +5,8 @@ const TOKEN_BYTES = 32;
 export const AGENT_SESSION_PREFIX = 'nova_sess_';
 /** One-time browser login state bound to one MCP transport session. */
 export const LOGIN_STATE_PREFIX = 'nova_lgn_';
+/** Gateway-issued proxy session for an OAuth client calling /mcp/<slug>. */
+export const MANAGED_SESSION_PREFIX = 'nova_mps_';
 /** OAuth authorization code, access token and refresh token. */
 export const OAUTH_CODE_PREFIX = 'nova_oac_';
 export const OAUTH_ACCESS_PREFIX = 'nova_oat_';
@@ -51,6 +53,10 @@ export class TokenManager {
     return this.material(LOGIN_STATE_PREFIX);
   }
 
+  generateManagedSession(): TokenMaterial {
+    return this.material(MANAGED_SESSION_PREFIX);
+  }
+
   generateOAuthCode(): TokenMaterial {
     return this.material(OAUTH_CODE_PREFIX);
   }
@@ -90,6 +96,13 @@ export class TokenManager {
 
   static isLoginState(value: string): boolean {
     return value.startsWith(LOGIN_STATE_PREFIX) && value.length >= LOGIN_STATE_PREFIX.length + 16;
+  }
+
+  static isManagedSession(value: string): boolean {
+    return (
+      value.startsWith(MANAGED_SESSION_PREFIX) &&
+      value.length >= MANAGED_SESSION_PREFIX.length + 16
+    );
   }
 
   static isOAuthAccessToken(value: string): boolean {

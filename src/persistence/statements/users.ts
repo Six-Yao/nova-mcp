@@ -64,6 +64,15 @@ export function userStatements(q: QueryBuilder) {
       );
     },
 
+    userIdentity(userId: string) {
+      return q.selectOne<{ identity: Record<string, string | string[]> }>(
+        TABLES.users,
+        'id = $1',
+        [userId],
+        { columns: ['identity'] },
+      );
+    },
+
     /** Serialize concurrent first logins for one user. */
     lockUser(userId: string) {
       return q.select<{ id: string }>(TABLES.users, 'id = $1', [userId], {

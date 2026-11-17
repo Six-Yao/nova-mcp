@@ -3,11 +3,17 @@ import { createStatements, type Statements } from './statements/index.js';
 import { personRoleName } from './statements/people.js';
 import { withTransaction } from './pool.js';
 import type {
+  AgentRecord,
   AgentSessionRecord,
   FoundAgentLoginRequest,
   FoundAgentSession,
   FoundOAuthToken,
   OAuthAuthorizationCodeRecord,
+  ManagedMcpInstallationRecord,
+  ManagedMcpInstallationViewRecord,
+  ManagedMcpRecord,
+  ManagedMcpSessionRecord,
+  OAuthClientGrantRecord,
   OAuthClientRecord,
   PersonSelfRecord,
   SessionRecord,
@@ -17,6 +23,9 @@ import type {
   EventInput,
   NewAgentLoginRequestInput,
   NewAgentSessionInput,
+  NewManagedMcpInput,
+  NewManagedMcpInstallationInput,
+  NewManagedMcpSessionInput,
   NewOAuthAuthorizationCodeInput,
   NewOAuthClientInput,
   NewOAuthTokenInput,
@@ -91,6 +100,11 @@ export class Store {
       assertPrincipalMatches(user.id, principal?.role_name);
       return user;
     });
+  }
+
+  async getUserIdentity(userId: string): Promise<Record<string, string | string[]>> {
+    const row = await this.db.userIdentity(userId).row();
+    return row?.identity ?? {};
   }
 
   async touchUser(userId: string): Promise<void> {
@@ -213,8 +227,32 @@ export class Store {
     await this.db.touchAgentSession(sessionId).execute();
   }
 
-  async bindAgentSessionUser(sessionId: string, userId: string): Promise<AgentSessionRecord | null> {
-    return this.db.bindAgentSessionUser(sessionId, userId).row();
+  async bindAgentSessionUser(
+    sessionId: string,
+    userId: string,
+    agentName: string,
+  ): Promise<AgentSessionRecord | null> {
+    const name = normalizeAgentName(agentName);
+    return this.transaction(async (tx) => {
+      // One person cannot create two persistent Agents with the same name under
+      // concurrent first logins. The user row is the lock order root.
+      await tx.lockUser(userId).row();
+      let agent = await tx.activeAgentByName(userId, name).row();
+      if (agent) {
+        agent = (await tx.touchAgent(agent.id).row()) ?? agent;
+      } else {
+        agent = await tx.insertAgent(userId, name).inserted();
+      }
+      return tx.bindAgentSessionUser(sessionId, userId, agent.id).row();
+    });
+  }
+
+  async listActiveAgents(userId: string): Promise<AgentRecord[]> {
+    return this.db.activeAgentsForUser(userId).rows();
+  }
+
+  async findActiveAgent(userId: string, agentId: string): Promise<AgentRecord | null> {
+    return this.db.activeAgentForUser(userId, agentId).row();
   }
 
   async clearAgentLoginRequestsForUser(userId: string): Promise<void> {
@@ -251,6 +289,7 @@ export class Store {
       request: { expires_at: row.expires_at },
       session: {
         id: row.session_id,
+        agent_id: row.agent_id,
         client_name: row.client_name,
         client_version: row.client_version,
       },
@@ -396,6 +435,123 @@ export class Store {
     });
   }
 
+  async listOAuthClientGrants(userId: string): Promise<OAuthClientGrantRecord[]> {
+    const rows = await this.db.oauthClientGrantsForUser(userId).rows();
+    return rows.map((row) => ({
+      clientId: row.client_id,
+      clientName: row.client_name,
+      firstGrantedAt: new Date(row.first_granted_at),
+      lastUsedAt: row.last_used_at ? new Date(row.last_used_at) : null,
+    }));
+  }
+
+  // ---- managed MCPs ----
+  async upsertManagedMcp(input: NewManagedMcpInput): Promise<ManagedMcpRecord> {
+    return toManagedMcpRecord(
+      await this.db.upsertManagedMcp(input).required('managed MCP upsert returned no row'),
+    );
+  }
+
+  async listPublishedManagedMcps(): Promise<ManagedMcpRecord[]> {
+    const rows = await this.db.publishedManagedMcps().rows();
+    return rows.map(toManagedMcpRecord);
+  }
+
+  async findManagedMcpBySlug(slug: string): Promise<ManagedMcpRecord | null> {
+    const row = await this.db.managedMcpBySlug(slug).row();
+    return row ? toManagedMcpRecord(row) : null;
+  }
+
+  async findManagedMcpByAudience(audience: string): Promise<ManagedMcpRecord | null> {
+    const row = await this.db.managedMcpByAudience(audience).row();
+    return row ? toManagedMcpRecord(row) : null;
+  }
+
+  async findActiveInstallation(
+    managedMcpId: string,
+    principalKind: 'agent' | 'oauth_client',
+    principalId: string,
+    userId: string,
+  ): Promise<ManagedMcpInstallationRecord | null> {
+    return this.db
+      .activeInstallation(managedMcpId, principalKind, principalId, userId)
+      .row();
+  }
+
+  async listInstallationsForUser(userId: string): Promise<ManagedMcpInstallationViewRecord[]> {
+    const rows = await this.db.installationsForUser(userId).rows();
+    return rows.map((row) => ({
+      ...row,
+      mcpSlug: row.mcp_slug,
+      mcpName: row.mcp_name,
+      mcpDescription: row.mcp_description,
+    }));
+  }
+
+  async installManagedMcp(
+    input: NewManagedMcpInstallationInput,
+  ): Promise<ManagedMcpInstallationRecord> {
+    return this.db
+      .upsertInstallation(input)
+      .required('managed MCP installation upsert returned no row');
+  }
+
+  async revokeManagedMcpInstallation(
+    managedMcpId: string,
+    principalKind: 'agent' | 'oauth_client',
+    principalId: string,
+    userId: string,
+  ): Promise<boolean> {
+    return this.transaction(async (tx) => {
+      const rows = await tx
+        .revokeInstallation(managedMcpId, principalKind, principalId, userId)
+        .rows();
+      if (rows.length === 0) return false;
+      await tx
+        .deleteManagedSessionsForPrincipal(managedMcpId, principalKind, principalId, userId)
+        .execute();
+      return true;
+    });
+  }
+
+  async createManagedMcpSession(
+    input: NewManagedMcpSessionInput,
+  ): Promise<ManagedMcpSessionRecord> {
+    return toManagedMcpSessionRecord(await this.db.insertManagedSession(input).inserted());
+  }
+
+  async findManagedMcpSession(
+    hash: Buffer,
+    managedMcpId: string,
+  ): Promise<ManagedMcpSessionRecord | null> {
+    const row = await this.db.managedSessionByHash(hash, managedMcpId).row();
+    return row ? toManagedMcpSessionRecord(row) : null;
+  }
+
+  async touchManagedMcpSession(sessionId: string): Promise<void> {
+    await this.db.touchManagedSession(sessionId).execute();
+  }
+
+  async updateManagedMcpSessionUpstream(
+    sessionId: string,
+    sealed: string | null,
+  ): Promise<ManagedMcpSessionRecord | null> {
+    const row = await this.db.updateManagedSessionUpstream(sessionId, sealed).row();
+    return row ? toManagedMcpSessionRecord(row) : null;
+  }
+
+  async deleteManagedMcpSession(hash: Buffer, managedMcpId: string): Promise<number> {
+    return this.db.deleteManagedSessionByHash(hash, managedMcpId).affected();
+  }
+
+  async deleteManagedMcpSessionsForAgentSession(agentSessionId: string): Promise<number> {
+    return this.db.deleteManagedSessionsForAgentSession(agentSessionId).affected();
+  }
+
+  async deleteExpiredManagedMcpSessions(graceSeconds = 3600): Promise<number> {
+    return this.db.deleteExpiredManagedSessions(graceSeconds).affected();
+  }
+
   private async findOAuthTokenByHash(
     hash: Buffer,
     type: 'access' | 'refresh',
@@ -421,4 +577,39 @@ export class Store {
   async recordEvent(event: EventInput): Promise<void> {
     await this.db.insertEvent(event).inserted();
   }
+}
+
+function normalizeAgentName(value: string): string {
+  const trimmed = value.trim();
+  return (trimmed || 'MCP Agent').slice(0, 80);
+}
+
+function toManagedMcpRecord(row: import('./types.js').ManagedMcpRow): ManagedMcpRecord {
+  return {
+    id: row.id,
+    slug: row.slug,
+    name: row.name,
+    description: row.description,
+    audience: row.audience,
+    upstreamUrl: row.upstream_url,
+    allowedScopes: row.allowed_scopes,
+    requiredAttributes: row.required_attributes,
+    status: row.status,
+  };
+}
+
+function toManagedMcpSessionRecord(
+  row: import('./types.js').ManagedMcpSessionRow,
+): ManagedMcpSessionRecord {
+  return {
+    id: row.id,
+    managed_mcp_id: row.managed_mcp_id,
+    user_id: row.user_id,
+    agent_session_id: row.agent_session_id,
+    oauth_client_id: row.oauth_client_id,
+    principal_kind: row.principal_kind,
+    principal_id: row.principal_id,
+    upstream_session_sealed: row.upstream_session_sealed,
+    expires_at: row.expires_at,
+  };
 }

@@ -29,7 +29,8 @@ grant delete on
   nova.oauth_tokens,
   nova.oauth_clients,
   nova.agent_login_requests,
-  nova.agent_sessions
+  nova.agent_sessions,
+  nova.managed_mcp_sessions
 to nova_gateway;
 grant usage, select on all sequences in schema nova to nova_gateway;
 

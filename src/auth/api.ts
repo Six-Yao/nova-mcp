@@ -8,4 +8,15 @@ export { SessionService } from './sessionService.js';
 export { createSessionService } from './create.js';
 export { KeepaliveScheduler } from './scheduler.js';
 export { createSessionLookup } from './sessionState.js';
-export type { StatusReport } from './types.js';
+export type {
+  AssertionOutcome,
+  ManagedInstallationView,
+  ManagedMcpAccess,
+  ManagedMcpAssertion,
+  ManagedMcpPublicView,
+  ManagedMcpTarget,
+  ManagedPrincipalKind,
+  ManagedPrincipalView,
+  ManagedProxySession,
+  StatusReport,
+} from './types.js';

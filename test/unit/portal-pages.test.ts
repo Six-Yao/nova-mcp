@@ -1,7 +1,25 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { escapeHtml } from '../../src/portal/pages.js';
+import type { ManagedMcpPublicView } from '../../src/auth/api.js';
+import {
+  appsPage,
+  docsPage,
+  escapeHtml,
+  homePage,
+  loginPage,
+} from '../../src/portal/pages.js';
+
+const calendarMcp: ManagedMcpPublicView = {
+  id: '00000000-0000-0000-0000-000000000001',
+  slug: 'calendar',
+  name: '校园日历',
+  description: '课程与校历',
+  audience: 'calendar',
+  allowedScopes: ['calendar.read'],
+  requiredAttributes: { affiliation: ['student'] },
+};
+const catalog = [calendarMcp];
 
 test('escapeHtml neutralises every HTML metacharacter', () => {
   assert.equal(escapeHtml('&'), '&amp;');
@@ -29,4 +47,88 @@ test('escapeHtml escapes ampersands once, not recursively', () => {
 test('escapeHtml leaves ordinary user text intact', () => {
   assert.equal(escapeHtml('张三 2026-11-16'), '张三 2026-11-16');
   assert.equal(escapeHtml(''), '');
+});
+
+test('login page preserves a same-origin continuation in the form action', () => {
+  const html = loginPage({ next: '/apps/calendar?from=home' });
+  assert.match(html, /action="\/login\?next=%2Fapps%2Fcalendar%3Ffrom%3Dhome"/);
+  assert.match(html, /name="username"/);
+});
+
+test('login page renders a notice once', () => {
+  const html = loginPage({ notice: '已退出南京大学会话。' });
+  assert.equal(html.split('已退出南京大学会话。').length - 1, 1);
+});
+
+test('catalog links unauthenticated users through login to the install page', () => {
+  const html = homePage({
+    catalog,
+    loggedIn: false,
+    mcpUrl: 'https://mcp.njunova.com/mcp',
+  });
+  assert.match(html, /href="\/login\?next=%2Fapps%2Fcalendar"/);
+  assert.match(html, /\/mcp\/calendar/);
+  assert.match(html, /身份属性要求/);
+  assert.match(html, /affiliation=student/);
+});
+
+test('homepage displays the configured gateway host', () => {
+  const html = homePage({
+    catalog,
+    loggedIn: false,
+    mcpUrl: 'https://proxy.example.edu:8443/edge/mcp',
+  });
+  assert.match(html, /proxy\.example\.edu:8443/);
+  assert.doesNotMatch(html, /mcp\.njunova\.com/);
+  assert.match(html, /\/edge\/mcp\/calendar/);
+});
+
+test('docs derive endpoints and the JWT sample from the catalog', () => {
+  const html = docsPage({ mcpUrl: 'https://mcp.njunova.com/managed', catalog });
+  assert.match(html, /https:\/\/mcp\.njunova\.com\/managed\/calendar/);
+  assert.doesNotMatch(html, /https:\/\/mcp\.njunova\.com\/mcp\/calendar/);
+  assert.match(html, /audience: &quot;calendar&quot;/);
+  assert.match(html, /includes\(&quot;calendar\.read&quot;\)/);
+  assert.doesNotMatch(html, /includes\(&quot;calendar:read&quot;\)/);
+});
+
+test('apps page marks installed principals and offers uninstall', () => {
+  const html = appsPage({
+    mcp: calendarMcp,
+    principals: [
+      { kind: 'agent', id: 'agent-1', name: '我的 Agent', detail: 'Nova Agent', lastSeenAt: null },
+      { kind: 'oauth_client', id: 'client-1', name: 'Claude', detail: 'OAuth 客户端', lastSeenAt: null },
+    ],
+    mcpUrl: 'https://mcp.njunova.com/custom/mcp',
+    installations: [
+      {
+        managedMcpId: calendarMcp.id,
+        slug: 'calendar',
+        name: '校园日历',
+        description: '课程与校历',
+        principalKind: 'agent',
+        principalId: 'agent-1',
+        scopes: ['calendar.read'],
+        installedAt: '2026-01-01T00:00:00.000Z',
+      },
+    ],
+  });
+  assert.match(html, /value="agent:agent-1" checked/);
+  assert.match(html, /action="\/apps\/calendar\/uninstall"/);
+  assert.match(html, /\/custom\/mcp\/calendar/);
+  assert.match(html, /已安装/);
+});
+
+test('page endpoints tolerate a trailing slash in the configured MCP path', () => {
+  const home = homePage({
+    catalog,
+    loggedIn: true,
+    mcpUrl: 'https://mcp.njunova.com/mcp/',
+  });
+  assert.match(home, /\/mcp\/calendar/);
+  assert.doesNotMatch(home, /\/mcp\/\/calendar/);
+
+  const docs = docsPage({ mcpUrl: 'https://mcp.njunova.com/managed/', catalog });
+  assert.match(docs, /https:\/\/mcp\.njunova\.com\/managed\/calendar/);
+  assert.doesNotMatch(docs, /managed\/\/calendar/);
 });

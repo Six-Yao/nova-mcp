@@ -1,9 +1,16 @@
-import type { StatusReport } from '../auth/api.js';
+import type {
+  ManagedInstallationView,
+  ManagedMcpPublicView,
+  ManagedPrincipalView,
+  StatusReport,
+} from '../auth/api.js';
 
 export interface LoginPageInput {
   error?: string;
   notice?: string;
   username?: string;
+  /** Same-origin path to continue after login; never an absolute URL. */
+  next?: string;
 }
 
 export interface AgentLoginPageInput {
@@ -18,6 +25,23 @@ export interface AgentLoginPageInput {
 
 export interface DashboardPageInput {
   report: StatusReport;
+  mcpUrl: string;
+  installations?: ManagedInstallationView[];
+  notice?: string;
+  error?: string;
+}
+
+export interface HomePageInput {
+  catalog: ManagedMcpPublicView[];
+  loggedIn: boolean;
+  /** Public base URL of the managed MCP endpoint, including any configured path. */
+  mcpUrl: string;
+}
+
+export interface AppsPageInput {
+  mcp: ManagedMcpPublicView;
+  principals: ManagedPrincipalView[];
+  installations: ManagedInstallationView[];
   mcpUrl: string;
   notice?: string;
   error?: string;
@@ -88,9 +112,7 @@ ${body}
 export function loginPage(input: LoginPageInput = {}): string {
   const error = input.error
     ? `<div class="alert error" role="alert">${escapeHtml(input.error)}</div>`
-    : input.notice
-      ? `<div class="alert warn">${escapeHtml(input.notice)}</div>`
-      : '';
+    : '';
   const notice = input.notice
     ? `<div class="alert ok" role="status">${escapeHtml(input.notice)}</div>`
     : '';
@@ -100,7 +122,7 @@ export function loginPage(input: LoginPageInput = {}): string {
   <h1>登录南京大学，管理 Agent 授权</h1>
   <p class="muted">这个控制台用于查看登录态、校验会话和退出账号。Agent 不需要在这里生成令牌：支持 OAuth 的 Host 配置 <span class="mono">${escapeHtml('https://…/mcp')}</span> 后会自动打开登录和授权页；不支持 OAuth 的 Host 使用 <span class="mono">${escapeHtml('https://…/mcp?session=1')}</span>，再调用 <span class="mono">nju_login</span>。</p>
   ${error}${notice}
-  <form method="post" action="/login" autocomplete="on">
+  <form method="post" action="/login${input.next ? `?next=${encodeURIComponent(input.next)}` : ''}" autocomplete="on">
     <label for="username">南京大学学号 / 统一身份认证账号</label>
     <input id="username" name="username" type="text" inputmode="text" autocomplete="username" required maxlength="128" value="${escapeHtml(input.username ?? '')}" autofocus>
     <label for="password">密码</label>
@@ -112,6 +134,7 @@ export function loginPage(input: LoginPageInput = {}): string {
   </form>
   <p class="small muted" style="margin-top:18px">登录即表示你授权 Nova 代表你访问南京大学统一身份认证会话。可随时在控制台退出，退出会同时清除所有 Agent 的授权。</p>
 </section>`,
+    `<div class="row"><a class="btn secondary tiny" href="/">MCP 目录</a><a class="btn secondary tiny" href="/docs">文档</a></div>`,
   );
 }
 
@@ -180,17 +203,25 @@ export function agentLoginErrorPage(message: string): string {
 export function dashboardPage(input: DashboardPageInput): string {
   const { report } = input;
   const name = report.user.displayName || report.user.username || 'Nova 用户';
-  const nav = `<form method="post" action="/logout"><button class="secondary tiny" type="submit">退出所有授权</button></form>`;
+  const nav = `<div class="row"><a class="btn secondary tiny" href="/">MCP 目录</a><a class="btn secondary tiny" href="/docs">文档</a><form method="post" action="/logout"><button class="secondary tiny" type="submit">退出所有授权</button></form></div>`;
   const error = input.error
     ? `<div class="alert error" role="alert">${escapeHtml(input.error)}</div>`
-    : input.notice
-      ? `<div class="alert warn">${escapeHtml(input.notice)}</div>`
-      : '';
+    : '';
   const notice = input.notice
     ? `<div class="alert ok" role="status">${escapeHtml(input.notice)}</div>`
     : '';
   const session = report.session;
   const badge = session ? statusBadge(session.status) : `<span class="pill">未登录</span>`;
+  const installationRows = (input.installations ?? [])
+    .map(
+      (item) =>
+        `<tr><td><a href="/apps/${encodeURIComponent(item.slug)}">${escapeHtml(item.name)}</a></td><td>${escapeHtml(item.principalKind === 'agent' ? 'Agent' : 'OAuth')}<br><span class="small muted mono">${escapeHtml(item.principalId)}</span></td><td class="small">${escapeHtml(formatDate(item.installedAt))}</td></tr>`,
+    )
+    .join('');
+  const installationsCard = `<section class="card">
+  <div class="between"><div><h2>已安装的 MCP</h2><p class="muted small" style="margin:4px 0 0">授权按 Agent / OAuth 客户端隔离；卸载立即生效。</p></div><a class="btn secondary tiny" href="/">浏览目录</a></div>
+  ${installationRows ? `<table style="margin-top:12px"><thead><tr><th>MCP</th><th>客户端</th><th>安装时间</th></tr></thead><tbody>${installationRows}</tbody></table>` : `<p class="muted small" style="margin-top:12px">还没有安装受管 MCP。</p>`}
+</section>`;
   const defaultConfig = JSON.stringify(
     { mcpServers: { nova: { type: 'http', url: input.mcpUrl } } },
     null,
@@ -238,6 +269,7 @@ export function dashboardPage(input: DashboardPageInput): string {
   ${badge}
 </div>
 ${sessionCard}
+${installationsCard}
 ${helpCard}`,
     nav,
   ).replace('</body>', `<script>
@@ -254,6 +286,213 @@ document.querySelectorAll('[data-copy]').forEach(function(button){
   });
 });
 </script>
+</body>`);
+}
+
+export function homePage(input: HomePageInput): string {
+  const nav = input.loggedIn
+    ? `<div class="row"><a class="btn secondary" href="/docs">开发者文档</a><a class="btn" href="/dashboard">控制台</a></div>`
+    : `<div class="row"><a class="btn secondary" href="/docs">开发者文档</a><a class="btn" href="/login">登录</a></div>`;
+  const basePath = managedBasePath(input.mcpUrl);
+  const displayHost = new URL(input.mcpUrl).host;
+  const cards = input.catalog.length
+    ? `<div class="grid">${input.catalog.map((mcp) => mcpCard(mcp, input.loggedIn, basePath)).join('')}</div>`
+    : `<div class="alert warn">还没有已发布的受管 MCP。管理员注册后，这里会自动出现。</div>`;
+  return layout(
+    '受管 MCP',
+    `<section class="card hero">
+  <span class="pill ok"><span class="dot"></span>Nova MCP Proxy</span>
+  <h1 style="margin-top:14px">南京大学身份，安全地交给每个 MCP</h1>
+  <p class="muted">Nova 是 <span class="mono">${escapeHtml(displayHost)}</span> 的受管 MCP 网关。每个下游 MCP 使用独立路径 <span class="mono">${escapeHtml(basePath)}/&lt;slug&gt;</span>；用户按 Agent 或 OAuth 客户端单独安装，卸载后立即断开访问。下游只会收到短期 Ed25519 身份断言，永远拿不到 CASTGC、密码或门户 Cookie。</p>
+  <div class="row"><a class="btn" href="${input.loggedIn ? '/dashboard' : '/login'}">${input.loggedIn ? '管理我的授权' : '登录并安装'}</a><a class="btn secondary" href="/docs">阅读接入文档</a></div>
+</section>
+${cards}
+<section class="card">
+  <div class="between"><div><h2>给开发者</h2><p class="muted small" style="margin:4px 0 0">下游 MCP 不需要自己实现南京大学登录。校验 Nova 的 JWKS，读取 Bearer 断言即可。</p></div><a class="btn secondary" href="/docs">查看文档</a></div>
+</section>`,
+    nav,
+  );
+}
+
+function mcpCard(mcp: ManagedMcpPublicView, loggedIn: boolean, basePath: string): string {
+  const scopes = mcp.allowedScopes.length
+    ? mcp.allowedScopes.map((scope) => `<span class="pill">${escapeHtml(scope)}</span>`).join(' ')
+    : `<span class="muted small">无额外 scope</span>`;
+  const attributes = Object.entries(mcp.requiredAttributes);
+  const policy = attributes.length
+    ? `<div class="small muted" style="margin-top:8px">身份属性要求：${attributes
+        .map(([key, values]) => `${escapeHtml(key)}=${escapeHtml(values.join(' / '))}`)
+        .join('；')}</div>`
+    : '';
+  return `<article class="card">
+  <div class="between">
+    <div><h2>${escapeHtml(mcp.name)}</h2><div class="small muted mono">${escapeHtml(basePath)}/${escapeHtml(mcp.slug)}</div></div>
+    <span class="pill">${escapeHtml(mcp.audience)}</span>
+  </div>
+  <p class="muted small" style="margin:12px 0">${escapeHtml(mcp.description)}</p>
+  <div class="row">${scopes}</div>
+  ${policy}
+  <div class="row" style="margin-top:16px"><a class="btn secondary" href="${loggedIn ? `/apps/${encodeURIComponent(mcp.slug)}` : `/login?next=${encodeURIComponent(`/apps/${mcp.slug}`)}`}">${loggedIn ? '安装到客户端' : '登录后安装'}</a></div>
+</article>`;
+}
+
+export function docsPage(input: { mcpUrl: string; catalog: ManagedMcpPublicView[] }): string {
+  const base = new URL(input.mcpUrl).origin;
+  const basePath = managedBasePath(input.mcpUrl);
+  const example = input.catalog[0];
+  const exampleSlug = example?.slug ?? 'calendar';
+  const exampleAudience = example?.audience ?? 'calendar';
+  const exampleScope = example?.allowedScopes[0] ?? '';
+  const scopeCheck = exampleScope
+    ? `\nif (!String(payload.scope ?? "").split(" ").includes(${JSON.stringify(exampleScope)})) {\n  throw new Error("forbidden");\n}`
+    : '';
+  const config = JSON.stringify(
+    {
+      mcpServers: {
+        [exampleSlug]: { type: 'http', url: `${base}${basePath}/${exampleSlug}` },
+      },
+    },
+    null,
+    2,
+  );
+  return layout(
+    '开发者文档',
+    `<section class="card hero">
+  <span class="pill">Developer</span>
+  <h1 style="margin-top:14px">把受管 MCP 接到 Nova</h1>
+  <p class="muted">Nova 作为外部 MCP 代理，为每个下游提供独立路径、OAuth 授权、按 Agent 隔离的安装关系和短期身份断言。下游服务只验证 JWT，不接触南京大学凭据。</p>
+  <nav class="row"><a class="btn secondary" href="#endpoint">端点</a><a class="btn secondary" href="#identity">身份断言</a><a class="btn secondary" href="#install">安装与撤销</a><a class="btn secondary" href="/">返回目录</a></nav>
+</section>
+
+<section class="card" id="endpoint">
+  <h2>1. 端点</h2>
+  <p class="muted small">每个受管 MCP 有独立路径。客户端先使用 OAuth 访问该路径，Nova 校验安装关系后再转发到注册的上游 URL。</p>
+  <dl class="kv">
+    <dt>受管 MCP</dt><dd><span class="mono">${escapeHtml(base)}${escapeHtml(basePath)}/&lt;slug&gt;</span></dd>
+    <dt>OAuth 元数据</dt><dd><span class="mono">${escapeHtml(base)}/.well-known/oauth-authorization-server</span></dd>
+    <dt>JWKS</dt><dd><span class="mono">${escapeHtml(base)}/.well-known/nova-jwks.json</span></dd>
+    <dt>身份断言</dt><dd>网关在上游请求中注入 <span class="mono">Authorization: Bearer &lt;JWT&gt;</span> 与 <span class="mono">X-Nova-MCP-Slug</span>。客户端原始的 OAuth token、Cookie、CASTGC 都不会转发。</dd>
+  </dl>
+  <div class="codebox" style="margin-top:14px"><button class="copy" type="button" data-copy>复制 JSON</button><pre>${escapeHtml(config)}</pre></div>
+</section>
+
+<section class="card" id="identity">
+  <h2>2. 验证身份断言</h2>
+  <p class="muted small">断言使用 Ed25519（<span class="mono">EdDSA</span>），有效期由调用方指定，最长 1 小时；默认 5 分钟。下游必须校验签名、<span class="mono">iss</span>、<span class="mono">aud</span>、<span class="mono">exp</span> 和 <span class="mono">scope</span>，不要只解码 payload。</p>
+  <dl class="kv">
+    <dt>iss</dt><dd>Nova 公共地址（<span class="mono">${escapeHtml(base)}</span>）</dd>
+    <dt>sub</dt><dd>Nova 用户 ID，稳定但不可反查</dd>
+    <dt>aud</dt><dd>该 MCP 注册时配置的 audience</dd>
+    <dt>agent_id</dt><dd>持久 Agent ID；OAuth 客户端为 <span class="mono">oauth:&lt;client_id&gt;</span>。同一用户的不同 Agent 不会共享授权</dd>
+    <dt>scope</dt><dd>空格分隔；是管理员允许的 scope 与该客户端安装 scope 交集的子集，调用方可以请求更窄的集合</dd>
+    <dt>nju_sub</dt><dd>南京大学统一身份认证账号</dd>
+    <dt>nju.auth_time / acr</dt><dd>南京大学登录时间与认证上下文</dd>
+  </dl>
+  <p class="small muted">Agent 也可在 Nova 的 MCP 工具中调用 <span class="mono">nova_identity_assertion</span>，但它只能为已注册且已安装的 audience 签发断言，不能指定任意受众或越权 scope。</p>
+  <div class="codebox" style="margin-top:14px"><pre>${escapeHtml(`// 下游伪代码，使用 jose
+import { importJWK, jwtVerify } from "jose";
+
+const jwks = await fetch("${base}/.well-known/nova-jwks.json").then((r) => r.json());
+const { payload } = await jwtVerify(
+  bearer,
+  async (header) => {
+    const jwk = jwks.keys.find((key) => key.kid === header.kid);
+    if (!jwk) throw new Error("unknown kid");
+    return importJWK(jwk, "EdDSA");
+  },
+  { issuer: "${base}", audience: ${JSON.stringify(exampleAudience)} },
+);${scopeCheck}`)}</pre></div>
+</section>
+
+<section class="card" id="install">
+  <h2>3. 安装、授权与撤销</h2>
+  <p class="muted small">授权按客户端隔离：同一个用户可以把 <span class="mono">${escapeHtml(exampleSlug)}</span> 安装给 Agent A，而不安装给 Agent B。网关上每个请求都会重新检查安装记录和账号身份属性。</p>
+  <ol class="stack small muted" style="padding-left:20px">
+    <li>用户在门户首页选择 MCP，安装到某个持久 Agent 或 OAuth 客户端。</li>
+    <li>客户端发起 OAuth；Nova 将 OAuth 客户端作为独立 principal，不使用账号级共享权限。</li>
+    <li>网关校验 NJU 会话、身份属性、安装关系和 scope 后，签发短期断言并转发。</li>
+    <li>用户点击卸载：安装记录立即失效，网关同时删除该用户在该 MCP 上属于这个 principal 的代理会话；下一次请求返回 403。</li>
+  </ol>
+  <p class="small muted">管理员通过 <span class="mono">npm run mcp:register -- --slug ...</span> 注册或更新受管 MCP。注册信息只进入数据库，不需要修改网关代码。</p>
+</section>`,
+    `<div class="row"><a class="btn secondary" href="/">目录</a><a class="btn" href="/dashboard">控制台</a></div>`,
+  ).replace('</body>', `<script>
+document.querySelectorAll('[data-copy]').forEach(function(button){
+  button.addEventListener('click', function(){
+    var box = button.closest('.codebox');
+    var code = box && box.querySelector('pre');
+    if (!code) return;
+    navigator.clipboard.writeText(code.innerText).then(function(){
+      button.textContent = '已复制'; setTimeout(function(){ button.textContent = '复制'; }, 1600);
+    }).catch(function(){ button.textContent = '请手动选择'; });
+  });
+});
+</script>
+</body>`);
+}
+
+export function appsPage(input: AppsPageInput): string {
+  const basePath = managedBasePath(input.mcpUrl);
+  const installed = input.installations.filter((item) => item.slug === input.mcp.slug);
+  const installedByPrincipal = new Map(
+    installed.map((item) => [`${item.principalKind}:${item.principalId}`, item]),
+  );
+  const options = input.principals.length
+    ? input.principals
+        .map((principal) => {
+          const key = `${principal.kind}:${principal.id}`;
+          const already = installedByPrincipal.get(key);
+          return `<label class="principal">
+  <input type="radio" name="principal" value="${escapeHtml(key)}" ${already ? 'checked' : ''}>
+  <span><strong>${escapeHtml(principal.name)}</strong><br><span class="small muted">${escapeHtml(principal.detail ?? principal.kind)} · <span class="mono">${escapeHtml(principal.id)}</span></span></span>
+  ${already ? `<span class="pill ok">已安装</span>` : ''}
+</label>`;
+        })
+        .join('')
+    : `<div class="alert warn">还没有可安装的客户端。请先在一个 Agent 中调用 <span class="mono">nju_login</span> 完成登录，或让支持 OAuth 的客户端访问一次 Nova。每个 Agent 会成为一个独立的授权主体。</div>`;
+  const rows = installed.length
+    ? `<table><thead><tr><th>客户端</th><th>Scope</th><th>安装时间</th><th></th></tr></thead><tbody>${installed
+        .map((item) => {
+          const principal = input.principals.find(
+            (candidate) =>
+              candidate.kind === item.principalKind && candidate.id === item.principalId,
+          );
+          const label = principal?.name ?? item.principalId;
+          return `<tr><td>${escapeHtml(label)}<br><span class="small muted mono">${escapeHtml(item.principalId)}</span></td><td>${escapeHtml(item.scopes.join(' ') || '—')}</td><td class="small">${escapeHtml(formatDate(item.installedAt))}</td><td><form method="post" action="/apps/${encodeURIComponent(input.mcp.slug)}/uninstall"><input type="hidden" name="principal" value="${escapeHtml(`${item.principalKind}:${item.principalId}`)}"><button class="danger tiny" type="submit">卸载</button></form></td></tr>`;
+        })
+        .join('')}</tbody></table>`
+    : `<p class="muted small">还没有客户端安装这个 MCP。</p>`;
+  const alert = input.error
+    ? `<div class="alert error" role="alert">${escapeHtml(input.error)}</div>`
+    : input.notice
+      ? `<div class="alert ok" role="status">${escapeHtml(input.notice)}</div>`
+      : '';
+  return layout(
+    input.mcp.name,
+    `<p class="small"><a href="/">← 返回 MCP 目录</a></p>
+<section class="card hero">
+  <div class="between"><div><span class="pill">${escapeHtml(input.mcp.audience)}</span><h1 style="margin-top:12px">${escapeHtml(input.mcp.name)}</h1><div class="mono small muted">${escapeHtml(basePath)}/${escapeHtml(input.mcp.slug)}</div></div></div>
+  <p class="muted" style="margin-top:14px">${escapeHtml(input.mcp.description)}</p>
+  <div class="row">${input.mcp.allowedScopes.map((scope) => `<span class="pill">${escapeHtml(scope)}</span>`).join(' ') || '<span class="muted small">无额外 scope</span>'}</div>
+</section>
+${alert}
+<section class="card">
+  <h2>安装到客户端</h2>
+  <p class="muted small">授权只对所选 Agent 或 OAuth 客户端生效，不会自动共享给其他客户端。卸载会立即撤销网关访问。</p>
+  <form method="post" action="/apps/${encodeURIComponent(input.mcp.slug)}/install">
+    <div class="stack" style="margin-top:14px">${options}</div>
+    <div class="row" style="margin-top:18px"><button type="submit" ${input.principals.length ? '' : 'disabled'}>安装 / 更新授权</button></div>
+  </form>
+</section>
+<section class="card">
+  <h2>已安装客户端</h2>
+  <div style="margin-top:12px">${rows}</div>
+</section>`,
+    `<div class="row"><a class="btn secondary" href="/">目录</a><a class="btn" href="/dashboard">控制台</a></div>`,
+  ).replace('</body>', `<style>
+.principal{display:flex;gap:12px;align-items:center;border:1px solid var(--line);border-radius:11px;padding:12px 14px;margin:0;font-weight:400;cursor:pointer}
+.principal input{margin:0}.principal span{flex:1}
+</style>
 </body>`);
 }
 
@@ -298,4 +537,12 @@ export function escapeHtml(value: string): string {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
+}
+
+/**
+ * Public managed-MCP base path, derived from the configured endpoint instead of
+ * assuming `/mcp`. A trailing slash is stripped so cards never render `//slug`.
+ */
+function managedBasePath(mcpUrl: string): string {
+  return new URL(mcpUrl).pathname.replace(/\/+$/, '');
 }

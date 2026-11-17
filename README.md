@@ -34,6 +34,9 @@ Nova 同时支持两种 URL-only 登录方式，Host 按自己的能力选择：
 - **不用手工管理令牌生命周期。** OAuth refresh token 自动轮换；退出账号会同时吊销所有
   OAuth 令牌和 Agent 绑定。
 - **每位用户、每个 Host 独立授权。** 同一个用户可以同时使用多个 Agent，互不共享凭证。
+- **受管 MCP 也走同一个身份面。** 外部 MCP 注册后各有独立路径 `/mcp/<slug>`，用户按
+  Agent 或 OAuth 客户端安装；Nova 在每次代理请求上校验安装并注入短期 Ed25519 断言，
+  上游拿不到南大密码、CASTGC 或 Nova token。目录和接入文档在门户 `/` 与 `/docs`。
 
 ---
 
@@ -290,6 +293,37 @@ audience 签发令牌。
 
 ---
 
+## 受管 MCP 代理
+
+Nova 也可以作为外部 MCP 的网关。管理员注册一个上游 MCP 后，它通过独立路径暴露：
+
+```text
+https://mcp.njunova.com/mcp/calendar
+```
+
+- 门户首页 `/` 是公开目录；`/apps/<slug>` 登录后按 Agent 或 OAuth 客户端安装/卸载，
+  `/docs` 给出下游接入和验签示例。
+- 每个请求重新检查安装记录；卸载立即撤销，并删除该用户在该 MCP 上属于这个 principal 的代理会话。
+- 上游只收到 `Authorization: Bearer <短期 JWT>` 和 `X-Nova-MCP-Slug`；原始 Nova
+  Authorization、Cookie、`Mcp-Session-Id` 都会被剥离。
+- 上游的 `Mcp-Session-Id` 由 002 迁移中的 `nova.managed_mcp_sessions` 加密保存，客户端
+  只看到网关自己的会话 ID。
+- 下游用 `/.well-known/nova-jwks.json` 验签；断言包含 `sub`、`aud`、`scope`、`agent_id`、
+  `nju_sub` 等，不包含姓名、CASTGC 或原始令牌。
+
+注册示例：
+
+```bash
+npm run mcp:register -- \
+  --slug calendar --name 校历 --audience calendar \
+  --url https://calendar.example.edu/mcp \
+  --scopes calendar:read,calendar:write \
+  --attributes '{"affiliation":["student","faculty"]}'
+```
+
+完整字段、principal 隔离、JWT claims 和运维步骤见
+[docs/managed-mcp.md](docs/managed-mcp.md)。
+
 ## 工具
 
 所有工具都不返回 CASTGC、密码或任何原始令牌。
@@ -300,7 +334,7 @@ audience 签发令牌。
 | `nju_verify` | 主动向 CAS 校验当前会话 | 有效时更新校验时间；失效时返回重新登录链接 |
 | `nju_whoami` | 重新确认 NJU 身份 | 返回 CAS 释放的属性，如学号、姓名、院系 |
 | `nju_logout` | 退出南京大学账号 | 账号级：清除 CASTGC、所有 Agent 绑定和 OAuth 令牌 |
-| `nova_identity_assertion` | 为下游 MCP 签发短期身份断言 | 面向受管 MCP 的断言接口；注册表/授权尚未实现，见 [docs/managed-mcp.md](docs/managed-mcp.md) |
+| `nova_identity_assertion` | 为已安装的受管 MCP 签发短期身份断言 | 只接受已注册且当前 principal 已安装的 audience；scope 必须是授权子集，见 [docs/managed-mcp.md](docs/managed-mcp.md) |
 | `nju_login` | 发起浏览器登录 | 返回一次性链接；不要让用户在对话中发送密码 |
 
 `nju_verify` 只验证会话并安排下一次检查，不会延长南京大学服务端的 CASTGC 有效期，也不会
@@ -393,7 +427,10 @@ state 只能消费一次，并与 Agent 会话绑定；换成另一个会话的 
 | `nova.oauth_clients` | 动态注册的公开 OAuth 客户端；不存 client secret |
 | `nova.oauth_authorization_codes` | 5 分钟一次性授权码；只存 keyed HMAC 哈希 |
 | `nova.oauth_tokens` | OAuth access / refresh token；只存 keyed HMAC 哈希 |
-| `nova.events` | 登录、校验、退出、断言等审计事件；不含密码、CASTGC、令牌 |
+| `nova.managed_mcps` | 受管 MCP 注册表；`slug`/`audience` 唯一，上游 URL 只在服务端使用 |
+| `nova.managed_mcp_installations` | 按持久 Agent 或 OAuth 客户端的显式安装/授权；软撤销 |
+| `nova.managed_mcp_sessions` | `/mcp/<slug>` 的代理会话；只存 token 哈希和加密后的上游会话 ID |
+| `nova.events` | 登录、校验、退出、断言和受管 MCP 操作等审计事件；不含密码、CASTGC、令牌 |
 
 NJU 会话状态：
 
@@ -420,7 +457,7 @@ OAuth 授权码和令牌在过期 24 小时后清理；30 天未使用、且没�
 | `DATABASE_URL_FILE` | — | 从文件读取连接串；与 `DATABASE_URL` 二选一，适合 Docker secret |
 | `NOVA_MASTER_KEY` | 必填 | 32 字节 base64/hex；或用 `NOVA_MASTER_KEY_FILE` |
 | `NOVA_HTTP_HOST` / `NOVA_HTTP_PORT` | `127.0.0.1` / `3927` | 门户和 MCP 共用监听地址 |
-| `NOVA_HTTP_PATH` | `/mcp` | Streamable HTTP 路径 |
+| `NOVA_HTTP_PATH` | `/mcp` | Streamable HTTP 路径；必须以单个 `/` 开头，拒绝站点根路径、`..` 段和协议相对路径，末尾 `/` 会被规范化掉 |
 | `NOVA_PUBLIC_BASE_URL` | 本地推导 | 用户访问的 public origin；公网必须 HTTPS |
 | `NOVA_COOKIE_SECURE` | 跟随 public URL | HTTPS 下应为 `true` |
 | `NOVA_PORTAL_SESSION_SECONDS` | `31536000`（1 年） | 浏览器门户登录 Cookie 有效期，范围 1 小时–365 天；只复用 Nova 登录态，不延长 CAS CASTGC |
@@ -580,9 +617,10 @@ docker compose --env-file .env.docker up -d app
   完成授权。
 - **传输**：公网必须 TLS。反向代理、Host、日志系统都可能记录请求头，部署时要避免记录
   `Mcp-Session-Id`、`Authorization` 和登录链接。
-- **权限**：OAuth 授权和 Agent 会话都是用户级凭证，当前不做按工具的细粒度 scope；任何有效凭证
-  都能调用该用户的全部工具。`nova_identity_assertion` 的 audience/scope 是给下游 MCP
-  的预留接口，当前还没有逐 MCP 的 grant 校验。
+- **权限**：OAuth 授权和 Agent 会话都是用户级凭证；调用 Nova 自身工具不做按工具的细粒度
+  scope（该用户可调用全部 Nova 工具）。受管 MCP 则按 principal 单独安装，代理每次请求都
+  校验安装；`nova_identity_assertion` 只为已安装的 audience 签发，且 scope 不能超过安装
+  授权。安装是显式授权，不等同于南大身份本身。
 - **数据库**：网关只有 `nova` DML 和 people 的固定函数；没有 people 基表 SELECT。需要读取本人 people 资料时，`Store.readSelfPerson` 在事务里 `SET LOCAL ROLE` 到不透明子角色，只读自己的 security-barrier 视图；当前尚未新增 MCP 资料读取工具。详见 [docs/database-permissions.md](docs/database-permissions.md)。
 
 ### 登录链接的钓鱼风险
@@ -614,9 +652,10 @@ OAuth 授权页同样会显示客户端名称、回调主机和权限。只批�
 
 ## 升级与迁移
 
-升级前先备份数据库和 `NOVA_MASTER_KEY`。当前仓库只有一份空库基线
-`db/migrations/001_init.sql`，不再保留 `002`–`011` 的历史链。已应用的基线会校验
-SHA-256；以后改表要追加新文件。旧库没有原地升级路径，见
+升级前先备份数据库和 `NOVA_MASTER_KEY`。当前全新安装由空库基线
+`db/migrations/001_init.sql` 和受管 MCP 迁移 `db/migrations/002_managed_mcp.sql`
+组成；更早的 `002`–`011` 历史链已删除。每个已应用迁移都会校验 SHA-256，修改已
+应用文件会被拒绝，以后改表只能追加新文件。旧库没有原地升级路径，见
 [`db/migrations/README.md`](db/migrations/README.md)。
 
 **全新部署**（空库）：
@@ -638,7 +677,7 @@ psql "postgres://ADMIN@db:5432/nova_mcp" -v ON_ERROR_STOP=1 -f db/grants.sql
 
 ### 旧版本（v0.1 / v0.2）
 
-当前版本 `0.3.0`（单一基线 `001_init.sql`）。旧的 `nova_conn_…` / `nova_pat_…` 配置会
+当前版本 `0.3.0`（空库基线 `001_init.sql` + `002_managed_mcp.sql`）。旧的 `nova_conn_…` / `nova_pat_…` 配置会
 得到 `401`，必须改为 OAuth（`/mcp`）或浏览器会话（`/mcp?session=1`）；旧令牌和旧库
 都不迁移，也不会被恢复。Host 需要重新发现 OAuth 元数据，或重新 `initialize` 获取新的
 `Mcp-Session-Id`。

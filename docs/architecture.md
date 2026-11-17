@@ -58,8 +58,8 @@ npm run arch:check
 `api.ts` 只暴露**其他模块真正需要的粗粒度能力**：
 
 - `auth/api.ts`：`SessionService`、`createSessionService`、`KeepaliveScheduler`、
-  `createSessionLookup`、`StatusReport`。CAS 客户端、secret box、signer、视图转换器都是
-  内部实现。
+  `createSessionLookup`、`StatusReport`，以及受管 MCP 的公开视图类型。CAS 客户端、secret
+  box、signer、视图转换器都是内部实现。
 - `persistence/api.ts`：`Store`、连接/迁移函数、聚合端口（`UserStore`、`SessionStore`、
   `AgentStore`、`EventStore`、`OAuthStore`）和窄读模型（`UserRecord`、`SessionRecord`、
   `OAuthTokenRecord` 等）。SQL 行类型、命令输入和 `QueryBuilder` 留在模块内部。
@@ -67,8 +67,9 @@ npm run arch:check
   OAuth 路由表由 `oauth/paths.ts` 拥有，server 不再重复路径字面量。
 - `portal/api.ts`：`handlePortal`、共享 HTML 外壳（`layout`/`escapeHtml`）、错误页、
   限流器。
-- `mcp/api.ts`：`handleMcp`、`McpRequestContext`。`createMcpServer`、`ToolContext` 和
-  `TOOL_COUNT` 是模块内实现，测试直接引用内部文件。
+- `mcp/api.ts`：`handleMcp`、`McpRequestContext`、`handleManagedMcpProxy`、
+  `ManagedProxyContext`。`createMcpServer`、`ToolContext` 和 `TOOL_COUNT` 是模块内实现，
+  测试直接引用内部文件。
 - `server/api.ts`：`startHttpServer` 及句柄类型。
 
 新增跨模块能力时，先问：**调用方真的需要这个动词吗？** 不要把内部 repository、SQL
@@ -107,7 +108,7 @@ schema.ts + statements/*    TABLES 和按领域分组的语句工厂
 store.ts                    事务、锁顺序、跨语句编排；实现 api.ts 的端口
 ```
 
-- `statements/{users,people,sessions,agents,oauth,events}.ts` 是 SQL 的唯一归属地。
+- `statements/{users,people,sessions,agents,oauth,managedMcp,events}.ts` 是 SQL 的唯一归属地。
 - `store.ts` 不拼 SQL，只选择语句、控制事务和传参。
 - 应用模块拿到的是 `AuthStore` / `OAuthStore` 这类聚合端口，不是通用
   `select(table, where)`。持久化实现可以换，但端口动词不变。
@@ -123,6 +124,8 @@ store.ts                    事务、锁顺序、跨语句编排；实现 api.ts
 /.well-known/nova-jwks.json
 /authorize /token ...    -> oauthApp（Express 子应用）
 /mcp                     -> mcp/api.handleMcp
+/mcp/<slug>              -> mcp/api.handleManagedMcpProxy
+/、/docs、/apps/<slug>   -> portal/api.handlePortal
 其他                     -> portal/api.handlePortal
 ```
 
@@ -139,8 +142,12 @@ store.ts                    事务、锁顺序、跨语句编排；实现 api.ts
 2. **Agent 会话**：`/mcp?session=1` 的 `Mcp-Session-Id` → `SessionService.resolveAgentSession`
    → 绑定的用户。
 3. **门户 Cookie**：`nova_portal` 只用于 portal 和 OAuth 授权页，不是 `/mcp` 凭证。
+4. **受管 MCP 代理**：`/mcp/<slug>` 接受 OAuth 或已绑定的 Agent 会话，然后必须通过
+   `SessionService.authorizeManagedMcp` 的 principal 安装检查；门户 Cookie 不能代替。
 
-身份永远来自请求本身，绝不从工具参数、User-Agent 或 client name 推断。
+人类身份永远来自凭据本身，绝不从工具参数、User-Agent 或 client name 推断。Agent 的
+持久 principal 名称来自客户端在初始化时上报的 `clientInfo.name`，它只是应用标签，不是
+身份凭据，也不能用来占用其他用户的 Agent。
 
 ## 8. 新增功能放在哪
 
@@ -152,6 +159,8 @@ store.ts                    事务、锁顺序、跨语句编排；实现 api.ts
 | 新页面                       | `portal/pages.ts` + `portal/http.ts`                        |
 | 新表/新查询                  | 新迁移 + `persistence/statements/<域>.ts` + `store.ts` + 端口 |
 | 新 HTTP 路由                 | `server/http.ts`；业务处理放对应模块                        |
+| 受管 MCP 注册/安装/断言      | `auth/sessionService.ts` + `persistence/statements/managedMcp.ts` |
+| 下游 MCP 代理                | `mcp/proxy.ts`；只调用 `SessionService`                     |
 | 新跨模块只读能力             | `core/contracts.ts` 加窄接口，组合根注入                    |
 
 ## 9. 已知边界与后续演进
@@ -162,5 +171,9 @@ store.ts                    事务、锁顺序、跨语句编排；实现 api.ts
 - `oauth` 复用 `portal` 的 HTML 外壳和限流器。这是有意的单向依赖；portal 的公开 API
   只暴露 `layout`、`escapeHtml`、`errorPage` 和 `SlidingWindowRateLimiter`。
 - 限流器是进程内内存实现；多副本部署需要在反向代理或共享存储层补限流。
+- 受管 MCP 的上游 URL 只存在于服务端注册表；代理没有通用 SSRF 防护，管理员必须只注册
+  可信的 http(s) 地址，且生产环境应阻止访问内网/元数据地址。
+- OAuth 资源元数据仍是单个 `/mcp` 资源；`/mcp/<slug>` 的隔离依赖代理层的安装检查，而
+  不是每个 slug 一套 OAuth 资源。
 - `SessionService`（约 650 行）仍是 auth 的核心类。拆分时应按“Agent 会话 / 账号会话 /
   CAS 刷新”切，而不是按文件行数机械切。

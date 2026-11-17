@@ -73,15 +73,19 @@ async function main(): Promise<void> {
     const service = createSessionService({ config, store, tokens, oauth, logger });
 
     const maintain = async (): Promise<void> => {
-      const [agentRemoved, oauthRemoved] = await Promise.all([
+      const [agentRemoved, oauthRemoved, managedSessionsRemoved] = await Promise.all([
         service.purgeExpiredAgentSessions(),
         oauth.cleanup(),
+        service.purgeExpiredManagedSessions(),
       ]);
       if (agentRemoved.sessions || agentRemoved.loginRequests) {
         logger.info('expired Agent data purged', agentRemoved);
       }
       if (oauthRemoved.codes || oauthRemoved.tokens || oauthRemoved.clients) {
         logger.info('expired OAuth data purged', oauthRemoved);
+      }
+      if (managedSessionsRemoved) {
+        logger.info('expired managed MCP sessions purged', { count: managedSessionsRemoved });
       }
     };
     await maintain().catch((error: unknown) =>

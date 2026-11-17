@@ -125,11 +125,12 @@ export function registerTools(
     {
       title: '签发短期身份断言',
       description:
-        '为受管的其它 MCP 签发短期 Ed25519 身份断言（JWT），供下游校验当前用户身份。' +
-        '这是给下游 MCP 的统一身份接口；断言不包含 CASTGC、密码或长期令牌。',
+        '为已注册且已安装到当前 Agent 的受管 MCP 签发短期 Ed25519 身份断言（JWT）。' +
+        '只能为自己已安装的 audience 签发，不能指定任意受众；断言不包含 CASTGC、密码或长期令牌。' +
+        '如果还未安装，请让用户先在门户首页把目标 MCP 安装到当前 Agent。',
       inputSchema: {
-        audience: z.string().min(1).max(200).describe('下游 MCP 的标识，例如 calendar'),
-        scopes: z.array(z.string().min(1).max(64)).max(32).optional().describe('请求的权限范围'),
+        audience: z.string().min(1).max(200).describe('受管 MCP 的 audience，必须已注册并安装到当前 Agent'),
+        scopes: z.array(z.string().min(1).max(64)).max(32).optional().describe('请求的 scope，必须是当前安装已授权的子集；省略则使用全部已授权 scope'),
         ttlSeconds: z.number().int().min(60).max(3600).optional().describe('有效期，默认 300 秒'),
       },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },

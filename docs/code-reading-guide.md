@@ -138,7 +138,14 @@ claims 和 JWKS。要扩展这条链路，改 `SessionService.assertion()`、工
 claims。
 
 断言的身份只来自 `AuthContext`：Agent session 或 OAuth client，不含任何静态凭证字段。
-断言里的 `agent_id` 也只可能是 Agent session ID 或 `oauth:<client_id>`。
+签发前还会按 `audience` 查注册表、按 principal 查 active 安装；scope 只能取安装授权的
+子集。断言里的 `agent_id` 是持久 Agent ID（`nova.agents.id`）或 `oauth:<client_id>`，
+不是单次 transport session ID。
+
+外部 MCP 的代理链路在 `src/mcp/proxy.ts`：`/mcp/<slug>` → OAuth/Agent 身份 →
+`SessionService.authorizeManagedMcp` → 注入断言 → 上游。上游会话 ID 加密存放在
+`nova.managed_mcp_sessions`，客户端只看网关会话。门户目录和安装页在
+`src/portal/pages.ts` / `http.ts`。
 
 ---
 
@@ -159,10 +166,10 @@ claims。
 
 ### 迁移规则
 
-`runMigrations()` 把每个文件的 SHA-256 存在 `nova.schema_migrations`。当前只有空库基线
-`001_init.sql`；它一旦被应用就不要修改，否则启动会报
-`Migration ... was modified after being applied`。删表/删列/删数据要追加新的
-`0NN_*.sql`；旧库不能靠基线升级，只能重建。
+`runMigrations()` 把每个文件的 SHA-256 存在 `nova.schema_migrations`。当前全新安装由
+空库基线 `001_init.sql` 和受管 MCP 迁移 `002_managed_mcp.sql` 组成；任何已应用文件都
+不要修改，否则启动会报 `Migration ... was modified after being applied`。删表/删列/删
+数据只能追加新的 `0NN_*.sql`；旧库不能靠基线升级，只能重建。
 
 ---
 
@@ -195,8 +202,8 @@ npm run test:all
    这个头是 Nova 自己的 `agent_sessions` 行。
 2. **以为门户 Cookie 能访问 `/mcp`。** 不能。`/mcp` 只认 OAuth access token 或
    `?session=1` 的 Agent 会话。
-3. **以为 `nova_identity_assertion` 已经是完整授权系统。** 它只证明身份和 CAS 登录；
-   audience 和 scope 目前由调用方声明，还没有受管 MCP 注册表和用户 grant。
+3. **以为 `nova_identity_assertion` 可以给任意 audience 签发。** 现在只接受已注册、且
+   当前 Agent/OAuth 客户端已安装的 audience；scope 也必须是安装授权的子集。
 
 ---
 

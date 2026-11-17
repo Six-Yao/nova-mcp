@@ -17,7 +17,13 @@ import {
   isNovaError,
   toPublicError,
 } from '../core/api.js';
-import type { AuthStore, SessionRecord, UserRecord } from '../persistence/api.js';
+import type {
+  AuthStore,
+  ManagedMcpRecord,
+  ManagedMcpSessionRecord,
+  SessionRecord,
+  UserRecord,
+} from '../persistence/api.js';
 import type { NjuCasClient } from './cas/client.js';
 import type { CasIdentity, CasLoginResult } from './cas/types.js';
 import { hasActiveSession as hasLiveNjuSession } from './sessionState.js';
@@ -30,6 +36,14 @@ import {
   type AgentLoginResult,
   type AgentLoginStart,
   type AssertionOutcome,
+  type ManagedInstallationView,
+  type ManagedMcpAccess,
+  type ManagedMcpAssertion,
+  type ManagedMcpPublicView,
+  type ManagedMcpTarget,
+  type ManagedPrincipalKind,
+  type ManagedPrincipalView,
+  type ManagedProxySession,
   type LoginOutcome,
   type LogoutOutcome,
   type McpConfigView,
@@ -39,6 +53,7 @@ import {
 } from './types.js';
 
 const AGENT_LOGIN_TTL_SECONDS = 10 * 60;
+const MANAGED_SESSION_TTL_SECONDS = 24 * 60 * 60;
 const AUTH_REQUIRED_MESSAGE =
   'This request is not authenticated. Call nju_login to sign in with Nanjing University CAS.';
 
@@ -128,8 +143,13 @@ export class SessionService {
   async bindAgentSessionUser(
     sessionId: string,
     userId: string,
+    clientName: string | null,
   ): Promise<AgentSessionRef | null> {
-    const bound = await this.store.bindAgentSessionUser(sessionId, userId);
+    const bound = await this.store.bindAgentSessionUser(
+      sessionId,
+      userId,
+      clientName ?? 'MCP Agent',
+    );
     if (!bound) return null;
     await this.store.touchUser(userId);
     return toAgentSessionRef(bound);
@@ -198,7 +218,11 @@ export class SessionService {
     }
     try {
       const outcome = await this.login(username, password, meta);
-      const bound = await this.bindAgentSessionUser(pending.session.id, outcome.user.id);
+      const bound = await this.bindAgentSessionUser(
+        pending.session.id,
+        outcome.user.id,
+        pending.session.client_name,
+      );
       if (!bound) {
         throw new NovaError('AUTH_REQUIRED', '登录链接对应的 Agent 已失效，请重新调用 nju_login。');
       }
@@ -405,64 +429,424 @@ export class SessionService {
     };
   }
 
-  async assertion(
+  // ---- managed MCP registry, grants and proxy sessions ----
+
+  /** Public catalog. Never includes upstream URLs. */
+  async listManagedMcpCatalog(): Promise<ManagedMcpPublicView[]> {
+    return (await this.store.listPublishedManagedMcps()).map(toManagedMcpPublicView);
+  }
+
+  /** Internal target lookup for the MCP proxy; includes the upstream URL. */
+  async findManagedMcpTarget(slug: string): Promise<ManagedMcpTarget | null> {
+    const row = await this.store.findManagedMcpBySlug(slug);
+    return row ? toManagedMcpTarget(row) : null;
+  }
+
+  async listManagedPrincipals(userId: string): Promise<ManagedPrincipalView[]> {
+    const [agents, grants] = await Promise.all([
+      this.store.listActiveAgents(userId),
+      this.store.listOAuthClientGrants(userId),
+    ]);
+    const principals: ManagedPrincipalView[] = agents.map((agent) => ({
+      kind: 'agent',
+      id: agent.id,
+      name: agent.name,
+      detail: 'Nova Agent',
+      lastSeenAt: agent.last_seen_at ? agent.last_seen_at.toISOString() : null,
+    }));
+    for (const grant of grants) {
+      principals.push({
+        kind: 'oauth_client',
+        id: grant.clientId,
+        name: grant.clientName?.trim() || grant.clientId,
+        detail: 'OAuth 客户端',
+        lastSeenAt: grant.lastUsedAt ? grant.lastUsedAt.toISOString() : null,
+      });
+    }
+    return principals;
+  }
+
+  async listManagedInstallations(userId: string): Promise<ManagedInstallationView[]> {
+    const rows = await this.store.listInstallationsForUser(userId);
+    return rows.map((row) => ({
+      managedMcpId: row.managed_mcp_id,
+      slug: row.mcpSlug,
+      name: row.mcpName,
+      description: row.mcpDescription,
+      principalKind: row.principal_kind,
+      principalId: row.principal_id,
+      scopes: row.scopes,
+      installedAt: row.installed_at.toISOString(),
+    }));
+  }
+
+  async installManagedMcp(
     context: AuthContext,
-    input: { audience: string; scopes?: string[]; ttlSeconds?: number },
-  ): Promise<AssertionOutcome> {
+    input: { slug: string; principalKind: ManagedPrincipalKind; principalId: string },
+  ): Promise<ManagedInstallationView> {
     const user = await this.requireUser(context);
-    const session = await this.store.getLiveSession(user.id);
-    if (!session || session.status !== 'active') {
-      throw new NovaError('NO_ACTIVE_SESSION', 'No active NJU session exists. Verify or sign in first.');
-    }
-    const audience = input.audience.trim();
-    if (!audience) throw new NovaError('INVALID_INPUT', 'audience is required.');
-    if (audience.length > 200) throw new NovaError('INVALID_INPUT', 'audience is too long.');
+    return this.installManagedMcpForUser(user.id, input);
+  }
 
-    const scopes = input.scopes ?? [];
-    if (
-      !Array.isArray(scopes) ||
-      scopes.length > 32 ||
-      scopes.some(
-        (scope) => typeof scope !== 'string' || !/^[a-z][a-z0-9:_-]{0,63}$/i.test(scope),
-      )
-    ) {
-      throw new NovaError('INVALID_INPUT', 'scopes must be at most 32 short scope identifiers.');
+  /** Portal entry point: the signed portal cookie already proved the user. */
+  async installManagedMcpForUser(
+    userId: string,
+    input: { slug: string; principalKind: ManagedPrincipalKind; principalId: string },
+  ): Promise<ManagedInstallationView> {
+    const target = await this.requireManagedTarget(input.slug);
+    await this.requireLiveSession(userId);
+    await this.assertPrincipalOwned(userId, input.principalKind, input.principalId);
+    if (!attributesAllow(target.requiredAttributes, await this.store.getUserIdentity(userId))) {
+      throw new NovaError('ACCESS_DENIED', '当前账号的身份属性不满足该 MCP 的安装条件。');
     }
-    const ttlSeconds = input.ttlSeconds ?? 300;
-    if (!Number.isInteger(ttlSeconds) || ttlSeconds < 60 || ttlSeconds > 3600) {
-      throw new NovaError('INVALID_INPUT', 'ttlSeconds must be between 60 and 3600.');
-    }
+    const installation = await this.store.installManagedMcp({
+      managedMcpId: target.id,
+      userId,
+      principalKind: input.principalKind,
+      principalId: input.principalId,
+      scopes: target.allowedScopes,
+    });
+    await this.record('managed_mcp_install', 'ok', {
+      userId,
+      detail: {
+        managedMcpId: target.id,
+        slug: target.slug,
+        principalKind: input.principalKind,
+        principalId: input.principalId,
+      },
+    });
+    return {
+      managedMcpId: target.id,
+      slug: target.slug,
+      name: target.name,
+      description: target.description,
+      principalKind: installation.principal_kind,
+      principalId: installation.principal_id,
+      scopes: installation.scopes,
+      installedAt: installation.installed_at.toISOString(),
+    };
+  }
 
-    const agentId =
-      context.agentSession?.id ??
-      (context.oauthClientId ? `oauth:${context.oauthClientId}` : null);
-    if (!agentId) {
-      throw new NovaError('AUTH_REQUIRED', 'The request has no Agent session or OAuth client identity.');
-    }
+  async uninstallManagedMcp(
+    context: AuthContext,
+    input: { slug: string; principalKind: ManagedPrincipalKind; principalId: string },
+  ): Promise<boolean> {
+    const user = await this.requireUser(context);
+    return this.uninstallManagedMcpForUser(user.id, input);
+  }
 
-    const assertion = this.signer.sign({
+  async uninstallManagedMcpForUser(
+    userId: string,
+    input: { slug: string; principalKind: ManagedPrincipalKind; principalId: string },
+  ): Promise<boolean> {
+    const target = await this.findManagedMcpTarget(input.slug);
+    if (!target) throw new NovaError('NOT_FOUND', '没有找到这个 MCP。');
+    const revoked = await this.store.revokeManagedMcpInstallation(
+      target.id,
+      input.principalKind,
+      input.principalId,
+      userId,
+    );
+    if (revoked) {
+      await this.record('managed_mcp_uninstall', 'ok', {
+        userId,
+        detail: {
+          managedMcpId: target.id,
+          slug: target.slug,
+          principalKind: input.principalKind,
+          principalId: input.principalId,
+        },
+      });
+    }
+    return revoked;
+  }
+
+  /**
+   * Resolve the caller's persistent principal and verify the active install.
+   * Every proxy request passes through here, so uninstall takes effect at once.
+   */
+  async authorizeManagedMcp(context: AuthContext, slug: string): Promise<ManagedMcpAccess> {
+    const user = await this.requireUser(context);
+    const target = await this.requireManagedTarget(slug);
+    await this.requireLiveSession(user.id);
+
+    const principal = managedPrincipalOf(context);
+    if (!principal) {
+      await this.record('managed_mcp_denied', 'error', {
+        userId: user.id,
+        agentSessionId: context.agentSession?.id ?? null,
+        detail: { slug: target.slug, reason: 'no_principal' },
+      });
+      throw new NovaError(
+        'AUTH_REQUIRED',
+        '当前请求没有可用的 Agent 或 OAuth 客户端身份。请先完成登录，再从已安装的客户端访问。',
+      );
+    }
+    const installation = await this.store.findActiveInstallation(
+      target.id,
+      principal.kind,
+      principal.id,
+      user.id,
+    );
+    if (!installation) {
+      await this.record('managed_mcp_denied', 'error', {
+        userId: user.id,
+        agentSessionId: context.agentSession?.id ?? null,
+        detail: {
+          slug: target.slug,
+          reason: 'not_installed',
+          principalKind: principal.kind,
+          principalId: principal.id,
+        },
+      });
+      throw new NovaError(
+        'ACCESS_DENIED',
+        `当前客户端尚未安装 ${target.name}。请先在门户中安装后再访问。`,
+      );
+    }
+    if (!attributesAllow(target.requiredAttributes, await this.store.getUserIdentity(user.id))) {
+      await this.record('managed_mcp_denied', 'error', {
+        userId: user.id,
+        agentSessionId: context.agentSession?.id ?? null,
+        detail: {
+          slug: target.slug,
+          reason: 'attributes_changed',
+          principalKind: principal.kind,
+          principalId: principal.id,
+        },
+      });
+      throw new NovaError('ACCESS_DENIED', '当前账号的身份属性不再满足该 MCP 的访问条件。');
+    }
+    const scopes = target.allowedScopes.filter((scope) => installation.scopes.includes(scope));
+    return {
+      target,
+      principalKind: principal.kind,
+      principalId: principal.id,
+      scopes,
+      installationId: installation.id,
+    };
+  }
+
+  /** Sign a short-lived assertion for one already-authorized managed MCP. */
+  async assertionForManagedMcp(
+    context: AuthContext,
+    access: ManagedMcpAccess,
+    ttlSeconds = 300,
+  ): Promise<ManagedMcpAssertion> {
+    const user = await this.requireUser(context);
+    const session = await this.requireLiveSession(user.id);
+    const ttl = clampTtl(ttlSeconds);
+    const agentId = persistentAgentId(context);
+    const signed = this.signer.sign({
       issuer: this.config.auth.assertionIssuer,
       subject: user.id,
-      audience,
-      scopes,
+      audience: access.target.audience,
+      scopes: access.scopes,
       agentId,
       njuSubject: user.username ?? null,
       authTime: session.issued_at,
-      ttlSeconds,
+      ttlSeconds: ttl,
     });
     await this.record('identity_assertion', 'ok', {
       userId: user.id,
       agentSessionId: context.agentSession?.id ?? null,
       sessionId: session.id,
-      detail: { audience, scopes },
+      detail: {
+        audience: access.target.audience,
+        scopes: access.scopes,
+        managedMcpId: access.target.id,
+        slug: access.target.slug,
+      },
     });
-
     return {
-      assertion: assertion.assertion,
-      expiresAt: assertion.expiresAt.toISOString(),
-      keyId: assertion.keyId,
-      audience,
-      scopes,
+      assertion: signed.assertion,
+      expiresAt: signed.expiresAt.toISOString(),
+      keyId: signed.keyId,
+      audience: access.target.audience,
+      scopes: access.scopes,
+      agentId,
+      managedMcpId: access.target.id,
+    };
+  }
+
+  /**
+   * Find an existing proxy mapping. The raw value comes from `Mcp-Session-Id`
+   * and is either the Agent transport token or a gateway-issued OAuth proxy
+   * token. OAuth access tokens are never accepted here.
+   */
+  async findManagedProxySession(
+    context: AuthContext,
+    target: ManagedMcpTarget,
+    raw: string,
+  ): Promise<ManagedProxySession | null> {
+    const isAgent = TokenManager.isAgentSession(raw);
+    const isManaged = TokenManager.isManagedSession(raw);
+    if (!isAgent && !isManaged) return null;
+    if (isAgent && !context.agentSession) return null;
+    if (isManaged && context.method !== 'oauth') return null;
+
+    const record = await this.store.findManagedMcpSession(
+      this.tokens.hash(raw),
+      target.id,
+    );
+    if (!record) return null;
+    if (!managedSessionMatches(context, record)) return null;
+
+    await this.store.touchManagedMcpSession(record.id);
+    return {
+      raw,
+      upstreamSessionId: record.upstream_session_sealed
+        ? this.secrets.open(record.upstream_session_sealed, managedSessionAad(record.id))
+        : null,
+    };
+  }
+
+  /**
+   * Persist the upstream session id after initialize. Session-mode Agents keep
+   * their transport token; OAuth clients get a dedicated `nova_mps_` token so
+   * the OAuth access token itself is never reused as a session id.
+   */
+  async bindManagedProxySession(
+    context: AuthContext,
+    target: ManagedMcpTarget,
+    raw: string | null,
+    upstreamSessionId: string | null,
+  ): Promise<ManagedProxySession> {
+    const isAgent = raw !== null && TokenManager.isAgentSession(raw);
+    const isManaged = raw !== null && TokenManager.isManagedSession(raw);
+    if (raw !== null && !isAgent && !isManaged) {
+      throw new NovaError('INVALID_INPUT', 'Invalid managed MCP session identifier.');
+    }
+    if (isAgent && !context.agentSession) {
+      throw new NovaError('AUTH_REQUIRED', 'Agent session required.');
+    }
+    const candidate = raw
+      ? await this.store.findManagedMcpSession(this.tokens.hash(raw), target.id)
+      : null;
+    const record = candidate && managedSessionMatches(context, candidate) ? candidate : null;
+    if (candidate && !record && isAgent && context.agentSession) {
+      // An Agent transport token can be rebound to a different user or
+      // persistent Agent after logout/login. Rows keyed by that raw token then
+      // belong to the previous identity; clear them before inserting the new
+      // binding, otherwise the `(token_hash, managed_mcp_id)` unique index
+      // makes initialization fail until the stale row expires.
+      await this.store.deleteManagedMcpSessionsForAgentSession(context.agentSession.id);
+    }
+    if (record) {
+      const updated = await this.store.updateManagedMcpSessionUpstream(
+        record.id,
+        upstreamSessionId === null
+          ? null
+          : this.secrets.seal(upstreamSessionId, managedSessionAad(record.id)),
+      );
+      return {
+        raw,
+        upstreamSessionId: updated?.upstream_session_sealed ? upstreamSessionId : null,
+      };
+    }
+
+    // A managed `nova_mps_` token that does not match a row was revoked or
+    // expired: never mint a replacement for an untrusted identifier.
+    if (isManaged) return { raw: null, upstreamSessionId: null };
+
+    // Stateless upstreams do not issue a session. Do not create a gateway row
+    // the client has no way to learn about; a later initialize can establish it.
+    if (!raw && !upstreamSessionId) {
+      return { raw: null, upstreamSessionId: null };
+    }
+
+    let nextRaw = raw;
+    if (!nextRaw) {
+      if (context.method !== 'oauth') {
+        throw new NovaError('AUTH_REQUIRED', 'Agent session required.');
+      }
+      nextRaw = this.tokens.generateManagedSession().raw;
+    }
+    const principal = managedPrincipalOf(context);
+    if (!principal) {
+      throw new NovaError('AUTH_REQUIRED', 'The request has no manageable principal.');
+    }
+    const id = randomUUID();
+    await this.store.createManagedMcpSession({
+      id,
+      tokenHash: this.tokens.hash(nextRaw),
+      managedMcpId: target.id,
+      userId: context.user.id,
+      agentSessionId: context.agentSession?.id ?? null,
+      oauthClientId: context.oauthClientId ?? null,
+      principalKind: principal.kind,
+      principalId: principal.id,
+      upstreamSessionSealed:
+        upstreamSessionId === null
+          ? null
+          : this.secrets.seal(upstreamSessionId, managedSessionAad(id)),
+      expiresAt: new Date(Date.now() + MANAGED_SESSION_TTL_SECONDS * 1000),
+    });
+    return { raw: nextRaw, upstreamSessionId };
+  }
+
+  async closeManagedProxySession(
+    context: AuthContext,
+    target: ManagedMcpTarget,
+    raw: string,
+  ): Promise<void> {
+    const record = await this.store.findManagedMcpSession(this.tokens.hash(raw), target.id);
+    if (!record || !managedSessionMatches(context, record)) return;
+    await this.store.deleteManagedMcpSession(this.tokens.hash(raw), target.id);
+  }
+
+  async purgeExpiredManagedSessions(): Promise<number> {
+    return this.store.deleteExpiredManagedMcpSessions();
+  }
+
+  async assertion(
+    context: AuthContext,
+    input: { audience: string; scopes?: string[]; ttlSeconds?: number },
+  ): Promise<AssertionOutcome> {
+    const audience = input.audience.trim();
+    if (!audience) throw new NovaError('INVALID_INPUT', 'audience is required.');
+    if (audience.length > 200) throw new NovaError('INVALID_INPUT', 'audience is too long.');
+
+    const target = await this.store.findManagedMcpByAudience(audience);
+    if (!target) {
+      throw new NovaError(
+        'INVALID_INPUT',
+        '这个 audience 尚未在 Nova 注册为受管 MCP。请先由管理员注册，再从门户安装。',
+      );
+    }
+    const access = await this.authorizeManagedMcp(context, target.slug);
+
+    const requested = input.scopes ?? access.scopes;
+    if (
+      !Array.isArray(requested) ||
+      requested.length > 32 ||
+      requested.some(
+        (scope) => typeof scope !== 'string' || !/^[a-z][a-z0-9:_-]{0,63}$/i.test(scope),
+      )
+    ) {
+      throw new NovaError('INVALID_INPUT', 'scopes must be at most 32 short scope identifiers.');
+    }
+    const unknown = requested.filter((scope) => !access.scopes.includes(scope));
+    if (unknown.length > 0) {
+      throw new NovaError(
+        'ACCESS_DENIED',
+        `当前安装未授权以下 scope：${unknown.join(', ')}。`,
+      );
+    }
+    const ttlSeconds = input.ttlSeconds ?? 300;
+    // The caller may ask for a subset of the installation's scopes. Sign only
+    // that subset so a tool call cannot silently widen the assertion.
+    const signed = await this.assertionForManagedMcp(
+      context,
+      { ...access, scopes: [...new Set(requested)] },
+      ttlSeconds,
+    );
+    return {
+      assertion: signed.assertion,
+      expiresAt: signed.expiresAt,
+      keyId: signed.keyId,
+      audience: signed.audience,
+      scopes: signed.scopes,
     };
   }
 
@@ -604,6 +988,41 @@ export class SessionService {
     }
   }
 
+  private async requireManagedTarget(slug: string): Promise<ManagedMcpTarget> {
+    const target = await this.findManagedMcpTarget(slug);
+    if (!target) throw new NovaError('NOT_FOUND', '没有找到这个 MCP。');
+    if (target.status !== 'published') {
+      throw new NovaError('ACCESS_DENIED', '这个 MCP 已停用。');
+    }
+    return target;
+  }
+
+  private async requireLiveSession(userId: string): Promise<SessionRecord> {
+    const session = await this.store.getLiveSession(userId);
+    if (!session || session.status !== 'active') {
+      throw new NovaError(
+        'NO_ACTIVE_SESSION',
+        'No active NJU session exists. Verify or sign in first.',
+      );
+    }
+    return session;
+  }
+
+  private async assertPrincipalOwned(
+    userId: string,
+    kind: ManagedPrincipalKind,
+    principalId: string,
+  ): Promise<void> {
+    if (kind === 'agent') {
+      const agent = await this.store.findActiveAgent(userId, principalId);
+      if (agent) return;
+    } else {
+      const grants = await this.store.listOAuthClientGrants(userId);
+      if (grants.some((grant) => grant.clientId === principalId)) return;
+    }
+    throw new NovaError('ACCESS_DENIED', '这个客户端不属于当前账号，或授权已失效。');
+  }
+
   private async requireUser(context: AuthContext): Promise<UserRecord> {
     return this.requireUserById(context.user.id);
   }
@@ -629,6 +1048,104 @@ export class SessionService {
   }
 }
 
+function persistentAgentId(context: AuthContext): string {
+  const agentId = context.agentSession?.agent_id ?? context.agentSession?.id;
+  if (agentId) return agentId;
+  if (context.oauthClientId) return `oauth:${context.oauthClientId}`;
+  throw new NovaError('AUTH_REQUIRED', 'The request has no Agent session or OAuth client identity.');
+}
+
+function managedPrincipalOf(
+  context: AuthContext,
+): { kind: ManagedPrincipalKind; id: string } | null {
+  if (context.method === 'oauth' && context.oauthClientId) {
+    return { kind: 'oauth_client', id: context.oauthClientId };
+  }
+  if (context.agentSession?.agent_id) {
+    return { kind: 'agent', id: context.agentSession.agent_id };
+  }
+  return null;
+}
+
+function managedSessionMatches(
+  context: AuthContext,
+  record: ManagedMcpSessionRecord,
+): boolean {
+  if (record.user_id !== context.user.id) return false;
+  if (record.principal_kind === 'agent') {
+    return (
+      context.agentSession !== null &&
+      record.agent_session_id === context.agentSession.id &&
+      context.agentSession.agent_id === record.principal_id
+    );
+  }
+  return (
+    context.method === 'oauth' &&
+    context.oauthClientId === record.oauth_client_id &&
+    record.principal_id === context.oauthClientId
+  );
+}
+
+function managedSessionAad(sessionId: string): string {
+  return `nova:managed-mcp-session:${sessionId}`;
+}
+
+function clampTtl(value: number): number {
+  if (!Number.isInteger(value) || value < 60 || value > 3600) {
+    throw new NovaError('INVALID_INPUT', 'ttlSeconds must be between 60 and 3600.');
+  }
+  return value;
+}
+
+function toManagedMcpPublicView(row: ManagedMcpRecord): ManagedMcpPublicView {
+  return {
+    id: row.id,
+    slug: row.slug,
+    name: row.name,
+    description: row.description,
+    audience: row.audience,
+    allowedScopes: [...row.allowedScopes],
+    requiredAttributes: normalizeRequiredAttributes(row.requiredAttributes),
+  };
+}
+
+function toManagedMcpTarget(row: ManagedMcpRecord): ManagedMcpTarget {
+  return {
+    ...toManagedMcpPublicView(row),
+    upstreamUrl: row.upstreamUrl,
+    status: row.status,
+  };
+}
+
+function normalizeRequiredAttributes(value: unknown): Record<string, string[]> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
+  const normalized = Object.create(null) as Record<string, string[]>;
+  for (const [key, raw] of Object.entries(value as Record<string, unknown>)) {
+    const values = Array.isArray(raw)
+      ? raw.filter((item): item is string => typeof item === 'string')
+      : typeof raw === 'string'
+        ? [raw]
+        : [];
+    // Keep malformed or empty requirements instead of dropping them: a
+    // required key with no acceptable values must deny access, not silently
+    // turn into "no requirement".
+    normalized[key] = values;
+  }
+  return normalized;
+}
+
+function attributesAllow(
+  required: Record<string, string[]>,
+  identity: Record<string, string | string[]>,
+): boolean {
+  for (const [key, expected] of Object.entries(required)) {
+    const actual = identity[key];
+    const values = Array.isArray(actual) ? actual : typeof actual === 'string' ? [actual] : [];
+    if (!expected.some((item) => values.includes(item))) return false;
+  }
+  return true;
+}
+
 function displayNameFromIdentity(identity: Record<string, string | string[]>): string | null {
   for (const key of ['displayName', 'cn', 'name', 'nickname']) {
     const value = identity[key];
@@ -641,7 +1158,6 @@ function displayNameFromIdentity(identity: Record<string, string | string[]>): s
 export function publicError(error: unknown): ReturnType<typeof toPublicError> {
   return toPublicError(error);
 }
-
 
 function cleanOptional(value: string | null | undefined, maxLength: number): string | null {
   if (typeof value !== 'string') return null;

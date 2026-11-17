@@ -216,3 +216,82 @@ export interface EventInput {
   userAgent?: string | null;
   detail?: Record<string, unknown>;
 }
+
+export interface ManagedMcpRow {
+  id: string;
+  slug: string;
+  name: string;
+  description: string;
+  audience: string;
+  upstream_url: string;
+  allowed_scopes: string[];
+  required_attributes: Record<string, string[]>;
+  status: 'published' | 'disabled';
+  created_at: Date;
+  updated_at: Date;
+}
+
+export interface ManagedMcpInstallationRow {
+  id: string;
+  managed_mcp_id: string;
+  user_id: string;
+  principal_kind: 'agent' | 'oauth_client';
+  principal_id: string;
+  scopes: string[];
+  installed_at: Date;
+  revoked_at: Date | null;
+}
+
+export interface ManagedMcpSessionRow {
+  id: string;
+  token_hash: Buffer;
+  managed_mcp_id: string;
+  user_id: string;
+  agent_session_id: string | null;
+  oauth_client_id: string | null;
+  principal_kind: 'agent' | 'oauth_client';
+  principal_id: string;
+  upstream_session_sealed: string | null;
+  created_at: Date;
+  last_used_at: Date;
+  expires_at: Date;
+}
+
+export interface NewManagedMcpInput {
+  slug: string;
+  name: string;
+  description: string;
+  audience: string;
+  upstreamUrl: string;
+  allowedScopes: string[];
+  requiredAttributes: Record<string, string[]>;
+  status: 'published' | 'disabled';
+}
+
+export interface NewManagedMcpInstallationInput {
+  managedMcpId: string;
+  userId: string;
+  principalKind: 'agent' | 'oauth_client';
+  principalId: string;
+  scopes: string[];
+}
+
+export interface NewManagedMcpSessionInput {
+  id: string;
+  tokenHash: Buffer;
+  managedMcpId: string;
+  userId: string;
+  agentSessionId: string | null;
+  oauthClientId: string | null;
+  principalKind: 'agent' | 'oauth_client';
+  principalId: string;
+  upstreamSessionSealed: string | null;
+  expiresAt: Date;
+}
+
+export interface OAuthClientGrantRow {
+  client_id: string;
+  client_name: string | null;
+  first_granted_at: Date;
+  last_used_at: Date | null;
+}

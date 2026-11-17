@@ -6,3 +6,5 @@
  */
 export { handleMcp } from './http.js';
 export type { McpRequestContext } from './http.js';
+export { handleManagedMcpProxy } from './proxy.js';
+export type { ManagedProxyContext } from './proxy.js';

@@ -108,3 +108,59 @@ export interface PersonSelfRecord {
   contact: SelfContactRecord | null;
   identity: SelfIdentityRecord[];
 }
+
+export interface AgentRecord {
+  id: string;
+  user_id: string;
+  name: string;
+  created_at: Date;
+  last_seen_at: Date | null;
+}
+
+export interface ManagedMcpRecord {
+  id: string;
+  slug: string;
+  name: string;
+  description: string;
+  audience: string;
+  upstreamUrl: string;
+  allowedScopes: string[];
+  requiredAttributes: Record<string, string[]>;
+  status: 'published' | 'disabled';
+}
+
+export interface ManagedMcpInstallationRecord {
+  id: string;
+  managed_mcp_id: string;
+  user_id: string;
+  principal_kind: 'agent' | 'oauth_client';
+  principal_id: string;
+  scopes: string[];
+  installed_at: Date;
+  revoked_at: Date | null;
+}
+
+export interface ManagedMcpSessionRecord {
+  id: string;
+  managed_mcp_id: string;
+  user_id: string;
+  agent_session_id: string | null;
+  oauth_client_id: string | null;
+  principal_kind: 'agent' | 'oauth_client';
+  principal_id: string;
+  upstream_session_sealed: string | null;
+  expires_at: Date;
+}
+
+export interface OAuthClientGrantRecord {
+  clientId: string;
+  clientName: string | null;
+  firstGrantedAt: Date;
+  lastUsedAt: Date | null;
+}
+
+export interface ManagedMcpInstallationViewRecord extends ManagedMcpInstallationRecord {
+  mcpSlug: string;
+  mcpName: string;
+  mcpDescription: string;
+}

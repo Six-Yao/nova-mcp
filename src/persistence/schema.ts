@@ -12,6 +12,9 @@ export const TABLES = {
   oauthAuthorizationCodes: 'nova.oauth_authorization_codes',
   oauthTokens: 'nova.oauth_tokens',
   events: 'nova.events',
+  managedMcps: 'nova.managed_mcps',
+  managedMcpInstallations: 'nova.managed_mcp_installations',
+  managedMcpSessions: 'nova.managed_mcp_sessions',
 } as const;
 
 export type TableName = (typeof TABLES)[keyof typeof TABLES];

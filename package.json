@@ -19,6 +19,7 @@
     "migrate": "node --env-file-if-exists=.env --import tsx src/persistence/migrate-cli.ts",
     "migrate:prod": "node dist/persistence/migrate-cli.js",
     "keygen": "tsx scripts/keygen.ts",
+    "mcp:register": "node --env-file-if-exists=.env --import tsx scripts/register-managed-mcp.ts",
     "pretest": "npm run arch:check",
     "test": "node --import tsx --test test/unit/*.test.ts",
     "test:integration": "node --import tsx --test --test-concurrency=1 test/integration/*.test.ts",

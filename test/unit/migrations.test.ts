@@ -4,16 +4,18 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
 /**
- * The database is built from one consolidated baseline, not a historical
- * migration chain. The SHA-256 snapshot below is the tripwire for accidental
- * edits: once this baseline has been applied to a real database, append a new
- * migration instead of rewriting it.
+ * A fresh install starts from one consolidated baseline and then applies the
+ * migrations appended since the squash. The SHA-256 snapshot below is the
+ * tripwire for accidental edits: once a file has been applied to a real
+ * database, append a new migration instead of rewriting it.
  *
- * The pre-squash 002-011 files were intentionally removed. They had no upgrade
- * path and are not part of a fresh install.
+ * The pre-squash 002-011 chain was intentionally removed. It had no upgrade
+ * path and is not part of a fresh install; the current 002_managed_mcp.sql is a
+ * new migration in the squashed chain.
  */
 const MIGRATIONS: Readonly<Record<string, string>> = {
   '001_init.sql': '42bf9c74f70fb5a82632d338b10895ab03cb270f49866fb1492765cba3da6263',
+  '002_managed_mcp.sql': 'ed7d70f4af4bffd6725c3d8aaef3f8dd935ccbea9f911e66f0db03efd1c86210',
 };
 
 const migrationsDir = new URL('../../db/migrations/', import.meta.url);

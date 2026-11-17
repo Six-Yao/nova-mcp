@@ -12,7 +12,7 @@ import {
 } from '../core/api.js';
 import type { SessionService } from '../auth/api.js';
 import { createOAuthApp, isOAuthPath, NovaOAuthProvider, type OAuthService } from '../oauth/api.js';
-import { handleMcp } from '../mcp/api.js';
+import { handleManagedMcpProxy, handleMcp } from '../mcp/api.js';
 import { errorPage, handlePortal, SlidingWindowRateLimiter } from '../portal/api.js';
 
 const SESSION_CREATE_LIMIT = 60;
@@ -194,6 +194,29 @@ async function handleRequest(
       logger: context.logger,
       oauth: context.oauth,
       sessionCreateLimiter: context.sessionCreateLimiter,
+    });
+    return;
+  }
+
+  const managedPrefix = `${context.config.http.path}/`;
+  if (url.pathname.startsWith(managedPrefix)) {
+    const rawSlug = url.pathname.slice(managedPrefix.length);
+    let slug: string;
+    try {
+      slug = decodeURIComponent(rawSlug);
+    } catch {
+      sendJson(res, 404, { error: { code: 'NOT_FOUND', message: 'Managed MCP not found.' } });
+      return;
+    }
+    if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(slug)) {
+      sendJson(res, 404, { error: { code: 'NOT_FOUND', message: 'Managed MCP not found.' } });
+      return;
+    }
+    await handleManagedMcpProxy(req, res, slug, {
+      config: context.config,
+      service: context.service,
+      logger: context.logger,
+      oauth: context.oauth,
     });
     return;
   }
