@@ -4,6 +4,9 @@ import type {
   ManagedPrincipalView,
   StatusReport,
 } from '../auth/api.js';
+import { docsContent } from './content/docs.js';
+import { homeContent } from './content/home.js';
+import { siteContent } from './content/site.js';
 
 export interface LoginPageInput {
   error?: string;
@@ -52,13 +55,26 @@ const CSS = `
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif}
 a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
-.wrap{max-width:920px;margin:0 auto;padding:32px 20px 64px}
-.top{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:28px}
+.wrap{max-width:960px;margin:0 auto;padding:32px 20px 64px}
+.top{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:32px}
 .brand{display:flex;align-items:baseline;gap:10px}.brand strong{font-size:20px;letter-spacing:.2px}.brand span{color:var(--muted);font-size:13px}
+.nav{display:flex;align-items:center;gap:18px;font-size:14px}.nav a{color:var(--muted);font-weight:500}.nav a:hover{color:var(--ink);text-decoration:none}
 .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:24px;box-shadow:0 1px 2px rgba(16,24,40,.04);margin-bottom:18px}
 h1{font-size:26px;line-height:1.25;margin:0 0 8px}h2{font-size:17px;margin:0 0 4px}h3{font-size:14px;margin:0 0 8px;color:var(--muted);font-weight:600}
 p{margin:0 0 12px}.muted{color:var(--muted)}.small{font-size:13px}.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
-.hero{padding:34px 28px}.hero p{max-width:620px}
+.hero{padding:34px 28px;border-top:3px solid var(--accent)}.hero p{max-width:700px}
+.hero h1{letter-spacing:-.015em}.home-hero h1{font-size:34px;max-width:720px}.docs-hero h1{font-size:32px}
+.eyebrow{color:var(--accent);font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;margin:0 0 10px}
+.lead{font-size:16px;line-height:1.7;max-width:700px}
+.endpoint-line{display:flex;align-items:center;gap:8px;flex-wrap:wrap;border-top:1px solid var(--line);margin:20px 0 0;padding-top:16px;font-size:12px;color:var(--muted)}
+.endpoint-line code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;background:#f1f2f5;color:var(--ink);border-radius:5px;padding:3px 7px;max-width:100%;overflow-wrap:anywhere}
+.section{margin:32px 0}.section-head{margin-bottom:14px}.section-head h2{font-size:22px;margin:0 0 6px}.section-head p{margin:0}
+.mcp-card{display:flex;flex-direction:column;margin-bottom:0}.mcp-card .mcp-action{margin-top:auto;padding-top:16px}
+.empty-state{border:1px dashed #d6dae2;border-radius:14px;padding:26px;background:#fff}.empty-state h3{color:var(--ink);font-size:16px;margin:0 0 6px}.empty-state p{max-width:620px}
+.feature-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px;margin:22px 0}.feature h3{color:var(--ink);font-size:14px;margin:0 0 4px}.feature p{font-size:13px;color:var(--muted);margin:0}
+.text-link{font-size:14px;font-weight:600}.text-link:hover{text-decoration:none}
+.toc{display:flex;gap:16px;flex-wrap:wrap;margin-top:18px;font-size:13px}.toc a{color:var(--muted)}.toc a:hover{color:var(--ink)}
+.note{font-size:13px;color:var(--muted);border-left:2px solid var(--line);padding-left:12px;margin:14px 0 0}
 label{display:block;font-weight:600;font-size:13px;margin:14px 0 6px}
 input[type=text],input[type=password]{width:100%;padding:11px 12px;border:1px solid #cfd5df;border-radius:9px;font:inherit;background:#fff;color:var(--ink)}
 input:focus{outline:2px solid rgba(122,31,43,.22);border-color:var(--accent)}
@@ -82,8 +98,8 @@ button.tiny{padding:5px 9px;font-size:12px;border-radius:7px}
 .copy:hover{background:#334056}
 table{width:100%;border-collapse:collapse;font-size:13.5px}th,td{text-align:left;padding:10px 8px;border-bottom:1px solid var(--line);vertical-align:middle}th{color:var(--muted);font-size:12px;font-weight:600}tr:last-child td{border-bottom:0}
 .revoked{opacity:.55}
-.footer{color:var(--muted);font-size:12px;margin-top:24px;line-height:1.6}
-@media(max-width:640px){.wrap{padding:20px 14px 48px}.card{padding:18px}.hero{padding:26px 18px}.grid{grid-template-columns:1fr}.kv{grid-template-columns:1fr}.between{align-items:stretch}.top{align-items:flex-start;flex-direction:column}}
+.footer{color:var(--muted);font-size:12px;margin-top:32px;padding-top:16px;border-top:1px solid var(--line);line-height:1.6}
+@media(max-width:640px){.wrap{padding:20px 14px 48px}.card{padding:18px}.hero{padding:26px 18px}.home-hero h1{font-size:28px}.docs-hero h1{font-size:27px}.grid{grid-template-columns:1fr}.feature-grid{grid-template-columns:1fr}.kv{grid-template-columns:1fr}.between{align-items:stretch}.top{align-items:flex-start;flex-direction:column}}
 `;
 
 export function layout(title: string, body: string, nav?: string): string {
@@ -93,20 +109,43 @@ export function layout(title: string, body: string, nav?: string): string {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="light">
-<title>${escapeHtml(title)} · Nova</title>
+<title>${escapeHtml(title)} · ${escapeHtml(siteContent.name)}</title>
 <style>${CSS}</style>
 </head>
 <body>
 <div class="wrap">
 <header class="top">
-  <div class="brand"><strong>Nova</strong><span>南京大学统一身份认证 MCP</span></div>
+  <div class="brand"><strong>${escapeHtml(siteContent.name)}</strong><span>${escapeHtml(siteContent.tagline)}</span></div>
   ${nav ?? ''}
 </header>
 ${body}
-<footer class="footer">Nova 只在服务端加密保存南京大学 CASTGC。密码仅用于本次登录，不会写入数据库。</footer>
+<footer class="footer">${escapeHtml(siteContent.footerLead)}<br>${escapeHtml(siteContent.footerNote)}</footer>
 </div>
 </body>
 </html>`;
+}
+
+type NavSection = 'home' | 'docs' | 'login' | 'dashboard' | 'apps';
+
+function portalNav(input: { loggedIn: boolean; current: NavSection }): string {
+  const links: string[] = [];
+  if (input.current !== 'home') {
+    links.push(`<a href="/">${escapeHtml(siteContent.nav.home)}</a>`);
+  }
+  if (input.current !== 'docs') {
+    links.push(`<a href="/docs">${escapeHtml(siteContent.nav.docs)}</a>`);
+  }
+  const account = input.loggedIn
+    ? { label: siteContent.nav.dashboard, href: '/dashboard', section: 'dashboard' as const }
+    : { label: siteContent.nav.login, href: '/login', section: 'login' as const };
+  if (input.current !== account.section) {
+    links.push(`<a href="${account.href}">${escapeHtml(account.label)}</a>`);
+  }
+  return `<nav class="nav" aria-label="主导航">${links.join('')}</nav>`;
+}
+
+function inlineHtml(value: string): string {
+  return escapeHtml(value).replace(/`([^`]+)`/g, '<span class="mono">$1</span>');
 }
 
 export function loginPage(input: LoginPageInput = {}): string {
@@ -134,7 +173,7 @@ export function loginPage(input: LoginPageInput = {}): string {
   </form>
   <p class="small muted" style="margin-top:18px">登录即表示你授权 Nova 代表你访问南京大学统一身份认证会话。可随时在控制台退出，退出会同时清除所有 Agent 的授权。</p>
 </section>`,
-    `<div class="row"><a class="btn secondary tiny" href="/">MCP 目录</a><a class="btn secondary tiny" href="/docs">文档</a></div>`,
+    portalNav({ loggedIn: false, current: 'login' }),
   );
 }
 
@@ -203,7 +242,7 @@ export function agentLoginErrorPage(message: string): string {
 export function dashboardPage(input: DashboardPageInput): string {
   const { report } = input;
   const name = report.user.displayName || report.user.username || 'Nova 用户';
-  const nav = `<div class="row"><a class="btn secondary tiny" href="/">MCP 目录</a><a class="btn secondary tiny" href="/docs">文档</a><form method="post" action="/logout"><button class="secondary tiny" type="submit">退出所有授权</button></form></div>`;
+  const nav = `<div class="row" style="gap:18px">${portalNav({ loggedIn: true, current: 'dashboard' })}<form method="post" action="/logout"><button class="secondary tiny" type="submit">退出所有授权</button></form></div>`;
   const error = input.error
     ? `<div class="alert error" role="alert">${escapeHtml(input.error)}</div>`
     : '';
@@ -290,140 +329,139 @@ document.querySelectorAll('[data-copy]').forEach(function(button){
 }
 
 export function homePage(input: HomePageInput): string {
-  const nav = input.loggedIn
-    ? `<div class="row"><a class="btn secondary" href="/docs">开发者文档</a><a class="btn" href="/dashboard">控制台</a></div>`
-    : `<div class="row"><a class="btn secondary" href="/docs">开发者文档</a><a class="btn" href="/login">登录</a></div>`;
   const basePath = managedBasePath(input.mcpUrl);
-  const displayHost = new URL(input.mcpUrl).host;
+  const content = homeContent;
   const cards = input.catalog.length
     ? `<div class="grid">${input.catalog.map((mcp) => mcpCard(mcp, input.loggedIn, basePath)).join('')}</div>`
-    : `<div class="alert warn">还没有已发布的受管 MCP。管理员注册后，这里会自动出现。</div>`;
+    : `<div class="empty-state">
+  <h3>${escapeHtml(content.catalog.emptyTitle)}</h3>
+  <p class="muted">${escapeHtml(content.catalog.emptyBody)}</p>
+</div>`;
+  const features = content.developer.points
+    .map(
+      (point) =>
+        `<div class="feature"><h3>${escapeHtml(point.title)}</h3><p>${escapeHtml(point.body)}</p></div>`,
+    )
+    .join('');
   return layout(
-    '受管 MCP',
-    `<section class="card hero">
-  <span class="pill ok"><span class="dot"></span>Nova MCP Proxy</span>
-  <h1 style="margin-top:14px">南京大学身份，安全地交给每个 MCP</h1>
-  <p class="muted">Nova 是 <span class="mono">${escapeHtml(displayHost)}</span> 的受管 MCP 网关。每个下游 MCP 使用独立路径 <span class="mono">${escapeHtml(basePath)}/&lt;slug&gt;</span>；用户按 Agent 或 OAuth 客户端单独安装，卸载后立即断开访问。下游只会收到短期 Ed25519 身份断言，永远拿不到 CASTGC、密码或门户 Cookie。</p>
-  <div class="row"><a class="btn" href="${input.loggedIn ? '/dashboard' : '/login'}">${input.loggedIn ? '管理我的授权' : '登录并安装'}</a><a class="btn secondary" href="/docs">阅读接入文档</a></div>
+    content.metaTitle,
+    `<section class="card hero home-hero">
+  <p class="eyebrow">${escapeHtml(content.eyebrow)}</p>
+  <h1>${escapeHtml(content.headline)}</h1>
+  <p class="lead muted">${escapeHtml(content.intro)}</p>
+  <div class="row" style="margin-top:20px"><a class="btn" href="${content.primaryAction.href}">${escapeHtml(content.primaryAction.label)}</a></div>
+  <p class="endpoint-line"><span>${escapeHtml(content.endpointLabel)}</span><code>${escapeHtml(input.mcpUrl)}</code></p>
 </section>
-${cards}
+
+<section class="section" id="${content.catalog.id}" aria-labelledby="${content.catalog.id}-title">
+  <div class="section-head">
+    <p class="eyebrow">${escapeHtml(content.catalog.eyebrow)}</p>
+    <h2 id="${content.catalog.id}-title">${escapeHtml(content.catalog.title)}</h2>
+    <p class="muted">${escapeHtml(content.catalog.intro)}</p>
+  </div>
+  ${cards}
+</section>
+
 <section class="card">
-  <div class="between"><div><h2>给开发者</h2><p class="muted small" style="margin:4px 0 0">下游 MCP 不需要自己实现南京大学登录。校验 Nova 的 JWKS，读取 Bearer 断言即可。</p></div><a class="btn secondary" href="/docs">查看文档</a></div>
+  <p class="eyebrow">${escapeHtml(content.developer.eyebrow)}</p>
+  <h2>${escapeHtml(content.developer.title)}</h2>
+  <p class="muted">${escapeHtml(content.developer.intro)}</p>
+  <div class="feature-grid">${features}</div>
+  <a class="text-link" href="${content.developer.link.href}">${escapeHtml(content.developer.link.label)} →</a>
 </section>`,
-    nav,
+    portalNav({ loggedIn: input.loggedIn, current: 'home' }),
   );
 }
 
 function mcpCard(mcp: ManagedMcpPublicView, loggedIn: boolean, basePath: string): string {
+  const content = homeContent.catalog;
   const scopes = mcp.allowedScopes.length
     ? mcp.allowedScopes.map((scope) => `<span class="pill">${escapeHtml(scope)}</span>`).join(' ')
-    : `<span class="muted small">无额外 scope</span>`;
+    : `<span class="muted small">${escapeHtml(content.noScopeLabel)}</span>`;
   const attributes = Object.entries(mcp.requiredAttributes);
   const policy = attributes.length
-    ? `<div class="small muted" style="margin-top:8px">身份属性要求：${attributes
+    ? `<div class="small muted" style="margin-top:8px">${escapeHtml(content.policyLabel)}：${attributes
         .map(([key, values]) => `${escapeHtml(key)}=${escapeHtml(values.join(' / '))}`)
         .join('；')}</div>`
     : '';
-  return `<article class="card">
+  const description = mcp.description
+    ? `<p class="muted small" style="margin:12px 0">${escapeHtml(mcp.description)}</p>`
+    : '';
+  return `<article class="card mcp-card">
   <div class="between">
     <div><h2>${escapeHtml(mcp.name)}</h2><div class="small muted mono">${escapeHtml(basePath)}/${escapeHtml(mcp.slug)}</div></div>
-    <span class="pill">${escapeHtml(mcp.audience)}</span>
   </div>
-  <p class="muted small" style="margin:12px 0">${escapeHtml(mcp.description)}</p>
-  <div class="row">${scopes}</div>
+  ${description}
+  <div class="row"><span class="small muted">${escapeHtml(content.scopesLabel)}</span>${scopes}</div>
   ${policy}
-  <div class="row" style="margin-top:16px"><a class="btn secondary" href="${loggedIn ? `/apps/${encodeURIComponent(mcp.slug)}` : `/login?next=${encodeURIComponent(`/apps/${mcp.slug}`)}`}">${loggedIn ? '安装到客户端' : '登录后安装'}</a></div>
+  <div class="row mcp-action"><a class="btn secondary" href="${loggedIn ? `/apps/${encodeURIComponent(mcp.slug)}` : `/login?next=${encodeURIComponent(`/apps/${mcp.slug}`)}`}">${loggedIn ? escapeHtml(content.installLabel) : escapeHtml(content.loginToInstallLabel)}</a></div>
 </article>`;
 }
 
-export function docsPage(input: { mcpUrl: string; catalog: ManagedMcpPublicView[] }): string {
-  const base = new URL(input.mcpUrl).origin;
+export function docsPage(input: {
+  mcpUrl: string;
+  catalog: ManagedMcpPublicView[];
+  loggedIn: boolean;
+}): string {
   const basePath = managedBasePath(input.mcpUrl);
   const example = input.catalog[0];
-  const exampleSlug = example?.slug ?? 'calendar';
-  const exampleAudience = example?.audience ?? 'calendar';
-  const exampleScope = example?.allowedScopes[0] ?? '';
-  const scopeCheck = exampleScope
-    ? `\nif (!String(payload.scope ?? "").split(" ").includes(${JSON.stringify(exampleScope)})) {\n  throw new Error("forbidden");\n}`
-    : '';
-  const config = JSON.stringify(
-    {
-      mcpServers: {
-        [exampleSlug]: { type: 'http', url: `${base}${basePath}/${exampleSlug}` },
-      },
-    },
-    null,
-    2,
-  );
+  const content = docsContent({
+    mcpUrl: input.mcpUrl,
+    basePath,
+    exampleSlug: example?.slug ?? 'calendar',
+    exampleAudience: example?.audience ?? 'calendar',
+    exampleScope: example?.allowedScopes[0] ?? '',
+  });
+  const renderTerms = (terms: Array<{ label: string; value: string }>): string =>
+    terms
+      .map((term) => `<dt>${inlineHtml(term.label)}</dt><dd>${inlineHtml(term.value)}</dd>`)
+      .join('');
+  const toc = content.toc
+    .map((item) => `<a href="${escapeHtml(item.href)}">${escapeHtml(item.label)}</a>`)
+    .join('');
+  const steps = content.install.steps
+    .map((step) => `<li>${inlineHtml(step)}</li>`)
+    .join('');
   return layout(
-    '开发者文档',
-    `<section class="card hero">
-  <span class="pill">Developer</span>
-  <h1 style="margin-top:14px">把受管 MCP 接到 Nova</h1>
-  <p class="muted">Nova 作为外部 MCP 代理，为每个下游提供独立路径、OAuth 授权、按 Agent 隔离的安装关系和短期身份断言。下游服务只验证 JWT，不接触南京大学凭据。</p>
-  <nav class="row"><a class="btn secondary" href="#endpoint">端点</a><a class="btn secondary" href="#identity">身份断言</a><a class="btn secondary" href="#install">安装与撤销</a><a class="btn secondary" href="/">返回目录</a></nav>
+    content.metaTitle,
+    `<section class="card hero docs-hero">
+  <p class="eyebrow">${escapeHtml(content.eyebrow)}</p>
+  <h1>${escapeHtml(content.headline)}</h1>
+  <p class="lead muted">${escapeHtml(content.intro)}</p>
+  <nav class="toc" aria-label="本页目录">${toc}</nav>
 </section>
 
-<section class="card" id="endpoint">
-  <h2>1. 端点</h2>
-  <p class="muted small">每个受管 MCP 有独立路径。客户端先使用 OAuth 访问该路径，Nova 校验安装关系后再转发到注册的上游 URL。</p>
-  <dl class="kv">
-    <dt>受管 MCP</dt><dd><span class="mono">${escapeHtml(base)}${escapeHtml(basePath)}/&lt;slug&gt;</span></dd>
-    <dt>OAuth 元数据</dt><dd><span class="mono">${escapeHtml(base)}/.well-known/oauth-authorization-server</span></dd>
-    <dt>JWKS</dt><dd><span class="mono">${escapeHtml(base)}/.well-known/nova-jwks.json</span></dd>
-    <dt>身份断言</dt><dd>网关在上游请求中注入 <span class="mono">Authorization: Bearer &lt;JWT&gt;</span> 与 <span class="mono">X-Nova-MCP-Slug</span>。客户端原始的 OAuth token、Cookie、CASTGC 都不会转发。</dd>
-  </dl>
-  <div class="codebox" style="margin-top:14px"><button class="copy" type="button" data-copy>复制 JSON</button><pre>${escapeHtml(config)}</pre></div>
+<section class="card" id="${escapeHtml(content.endpoint.id)}">
+  <h2>${escapeHtml(content.endpoint.title)}</h2>
+  <p class="muted small">${inlineHtml(content.endpoint.intro)}</p>
+  <dl class="kv">${renderTerms(content.endpoint.terms)}</dl>
+  <div class="codebox" style="margin-top:14px;padding-top:38px"><button class="copy" type="button" data-copy data-copy-label="${escapeHtml(content.endpoint.copyLabel)}">${escapeHtml(content.endpoint.copyLabel)}</button><pre>${escapeHtml(content.endpoint.config)}</pre></div>
 </section>
 
-<section class="card" id="identity">
-  <h2>2. 验证身份断言</h2>
-  <p class="muted small">断言使用 Ed25519（<span class="mono">EdDSA</span>），有效期由调用方指定，最长 1 小时；默认 5 分钟。下游必须校验签名、<span class="mono">iss</span>、<span class="mono">aud</span>、<span class="mono">exp</span> 和 <span class="mono">scope</span>，不要只解码 payload。</p>
-  <dl class="kv">
-    <dt>iss</dt><dd>Nova 公共地址（<span class="mono">${escapeHtml(base)}</span>）</dd>
-    <dt>sub</dt><dd>Nova 用户 ID，稳定但不可反查</dd>
-    <dt>aud</dt><dd>该 MCP 注册时配置的 audience</dd>
-    <dt>agent_id</dt><dd>持久 Agent ID；OAuth 客户端为 <span class="mono">oauth:&lt;client_id&gt;</span>。同一用户的不同 Agent 不会共享授权</dd>
-    <dt>scope</dt><dd>空格分隔；是管理员允许的 scope 与该客户端安装 scope 交集的子集，调用方可以请求更窄的集合</dd>
-    <dt>nju_sub</dt><dd>南京大学统一身份认证账号</dd>
-    <dt>nju.auth_time / acr</dt><dd>南京大学登录时间与认证上下文</dd>
-  </dl>
-  <p class="small muted">Agent 也可在 Nova 的 MCP 工具中调用 <span class="mono">nova_identity_assertion</span>，但它只能为已注册且已安装的 audience 签发断言，不能指定任意受众或越权 scope。</p>
-  <div class="codebox" style="margin-top:14px"><pre>${escapeHtml(`// 下游伪代码，使用 jose
-import { importJWK, jwtVerify } from "jose";
-
-const jwks = await fetch("${base}/.well-known/nova-jwks.json").then((r) => r.json());
-const { payload } = await jwtVerify(
-  bearer,
-  async (header) => {
-    const jwk = jwks.keys.find((key) => key.kid === header.kid);
-    if (!jwk) throw new Error("unknown kid");
-    return importJWK(jwk, "EdDSA");
-  },
-  { issuer: "${base}", audience: ${JSON.stringify(exampleAudience)} },
-);${scopeCheck}`)}</pre></div>
+<section class="card" id="${escapeHtml(content.identity.id)}">
+  <h2>${escapeHtml(content.identity.title)}</h2>
+  <p class="muted small">${inlineHtml(content.identity.intro)}</p>
+  <dl class="kv">${renderTerms(content.identity.terms)}</dl>
+  <p class="note">${inlineHtml(content.identity.note)}</p>
+  <div class="codebox" style="margin-top:14px;padding-top:38px"><button class="copy" type="button" data-copy data-copy-label="${escapeHtml(content.identity.codeLabel)}">${escapeHtml(content.identity.codeLabel)}</button><pre>${escapeHtml(content.identity.code)}</pre></div>
 </section>
 
-<section class="card" id="install">
-  <h2>3. 安装、授权与撤销</h2>
-  <p class="muted small">授权按客户端隔离：同一个用户可以把 <span class="mono">${escapeHtml(exampleSlug)}</span> 安装给 Agent A，而不安装给 Agent B。网关上每个请求都会重新检查安装记录和账号身份属性。</p>
-  <ol class="stack small muted" style="padding-left:20px">
-    <li>用户在门户首页选择 MCP，安装到某个持久 Agent 或 OAuth 客户端。</li>
-    <li>客户端发起 OAuth；Nova 将 OAuth 客户端作为独立 principal，不使用账号级共享权限。</li>
-    <li>网关校验 NJU 会话、身份属性、安装关系和 scope 后，签发短期断言并转发。</li>
-    <li>用户点击卸载：安装记录立即失效，网关同时删除该用户在该 MCP 上属于这个 principal 的代理会话；下一次请求返回 403。</li>
-  </ol>
-  <p class="small muted">管理员通过 <span class="mono">npm run mcp:register -- --slug ...</span> 注册或更新受管 MCP。注册信息只进入数据库，不需要修改网关代码。</p>
+<section class="card" id="${escapeHtml(content.install.id)}">
+  <h2>${escapeHtml(content.install.title)}</h2>
+  <p class="muted small">${inlineHtml(content.install.intro)}</p>
+  <ol class="stack small muted" style="padding-left:20px">${steps}</ol>
+  <p class="note">${inlineHtml(content.install.note)}</p>
 </section>`,
-    `<div class="row"><a class="btn secondary" href="/">目录</a><a class="btn" href="/dashboard">控制台</a></div>`,
+    portalNav({ loggedIn: input.loggedIn, current: 'docs' }),
   ).replace('</body>', `<script>
 document.querySelectorAll('[data-copy]').forEach(function(button){
   button.addEventListener('click', function(){
     var box = button.closest('.codebox');
     var code = box && box.querySelector('pre');
     if (!code) return;
+    var label = button.getAttribute('data-copy-label') || '复制';
     navigator.clipboard.writeText(code.innerText).then(function(){
-      button.textContent = '已复制'; setTimeout(function(){ button.textContent = '复制'; }, 1600);
+      button.textContent = '已复制'; setTimeout(function(){ button.textContent = label; }, 1600);
     }).catch(function(){ button.textContent = '请手动选择'; });
   });
 });
@@ -488,7 +526,7 @@ ${alert}
   <h2>已安装客户端</h2>
   <div style="margin-top:12px">${rows}</div>
 </section>`,
-    `<div class="row"><a class="btn secondary" href="/">目录</a><a class="btn" href="/dashboard">控制台</a></div>`,
+    portalNav({ loggedIn: true, current: 'apps' }),
   ).replace('</body>', `<style>
 .principal{display:flex;gap:12px;align-items:center;border:1px solid var(--line);border-radius:11px;padding:12px 14px;margin:0;font-weight:400;cursor:pointer}
 .principal input{margin:0}.principal span{flex:1}

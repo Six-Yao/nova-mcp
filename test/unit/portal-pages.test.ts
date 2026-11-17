@@ -68,7 +68,7 @@ test('catalog links unauthenticated users through login to the install page', ()
   });
   assert.match(html, /href="\/login\?next=%2Fapps%2Fcalendar"/);
   assert.match(html, /\/mcp\/calendar/);
-  assert.match(html, /身份属性要求/);
+  assert.match(html, /需要身份属性/);
   assert.match(html, /affiliation=student/);
 });
 
@@ -83,13 +83,45 @@ test('homepage displays the configured gateway host', () => {
   assert.match(html, /\/edge\/mcp\/calendar/);
 });
 
+test('homepage keeps one page-level action and plain navigation links', () => {
+  const html = homePage({
+    catalog: [],
+    loggedIn: false,
+    mcpUrl: 'https://mcp.njunova.com/mcp',
+  });
+  assert.match(html, /让 MCP 认识你的南大身份/);
+  assert.match(html, /href="#catalog"/);
+  assert.match(html, /class="nav"/);
+  assert.match(html, /还没有发布 MCP/);
+  assert.equal((html.match(/阅读接入文档/g) ?? []).length, 1);
+  assert.doesNotMatch(html, /class="btn secondary" href="\/docs"/);
+  assert.equal((html.match(/class="btn" href=/g) ?? []).length, 1);
+});
+
+test('homepage uses the catalog card action instead of duplicating the hero CTA', () => {
+  const html = homePage({
+    catalog,
+    loggedIn: true,
+    mcpUrl: 'https://mcp.njunova.com/mcp',
+  });
+  assert.equal((html.match(/class="btn" href=/g) ?? []).length, 1);
+  assert.equal((html.match(/class="btn secondary" href="\/apps\/calendar"/g) ?? []).length, 1);
+  assert.match(html, /权限/);
+  assert.doesNotMatch(html, /<span class="pill">calendar<\/span>/);
+  assert.doesNotMatch(html, /href="\/dashboard">控制台<\/a><a class="btn"/);
+});
+
 test('docs derive endpoints and the JWT sample from the catalog', () => {
-  const html = docsPage({ mcpUrl: 'https://mcp.njunova.com/managed', catalog });
+  const html = docsPage({ mcpUrl: 'https://mcp.njunova.com/managed', catalog, loggedIn: false });
   assert.match(html, /https:\/\/mcp\.njunova\.com\/managed\/calendar/);
   assert.doesNotMatch(html, /https:\/\/mcp\.njunova\.com\/mcp\/calendar/);
   assert.match(html, /audience: &quot;calendar&quot;/);
   assert.match(html, /includes\(&quot;calendar\.read&quot;\)/);
   assert.doesNotMatch(html, /includes\(&quot;calendar:read&quot;\)/);
+  assert.match(html, /<span class="mono">EdDSA<\/span>/);
+  assert.doesNotMatch(html, /`EdDSA`/);
+  assert.match(html, /class="toc"/);
+  assert.doesNotMatch(html, /class="btn secondary" href="#endpoint"/);
 });
 
 test('apps page marks installed principals and offers uninstall', () => {
@@ -128,7 +160,7 @@ test('page endpoints tolerate a trailing slash in the configured MCP path', () =
   assert.match(home, /\/mcp\/calendar/);
   assert.doesNotMatch(home, /\/mcp\/\/calendar/);
 
-  const docs = docsPage({ mcpUrl: 'https://mcp.njunova.com/managed/', catalog });
+  const docs = docsPage({ mcpUrl: 'https://mcp.njunova.com/managed/', catalog, loggedIn: false });
   assert.match(docs, /https:\/\/mcp\.njunova\.com\/managed\/calendar/);
   assert.doesNotMatch(docs, /managed\/\/calendar/);
 });

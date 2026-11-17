@@ -64,7 +64,15 @@ export async function handlePortal(
 
   if (req.method === 'GET' && url.pathname === '/docs') {
     const catalog = await context.service.listManagedMcpCatalog();
-    sendHtml(res, 200, docsPage({ mcpUrl: context.mcpUrl, catalog }));
+    sendHtml(
+      res,
+      200,
+      docsPage({
+        mcpUrl: context.mcpUrl,
+        catalog,
+        loggedIn: Boolean(portalUserId(req, context)),
+      }),
+    );
     return;
   }
 

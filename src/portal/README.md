@@ -4,11 +4,17 @@
 
 ## 内容
 
-- `pages.ts`：登录、dashboard、Agent 登录页；共享的 `layout`、`escapeHtml`、
+- `content/site.ts`：站点名、页脚、导航文案。
+- `content/home.ts`：首页文案、目录空状态、开发者区块。
+- `content/docs.ts`：开发者文档文案、终端示例和 JWT 示例。
+- `pages.ts`：只负责页面结构和渲染；共享的 `layout`、`portalNav`、`escapeHtml`、
   `errorPage` 和 CSS 外壳。
-- `http.ts`：`/`、`/login`、`/dashboard`、`/agent-login`、`/verify`、`/logout` 表单处理。
+- `http.ts`：`/`、`/docs`、`/login`、`/dashboard`、`/agent-login`、`/verify`、`/logout` 表单处理。
 - `rateLimit.ts`：进程内滑动窗口限流。
 - `api.ts`：只暴露 `handlePortal`、HTML 外壳/错误页和限流器。
+
+公开文案改动优先改 `content/`，不要把新的整段文案写回 `pages.ts`。文档文案用反引号
+标记行内代码，渲染时会转成等宽样式；不要在这里写 HTML。
 
 ## 规则
 
