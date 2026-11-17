@@ -29,11 +29,11 @@ Nova 只接受两种 MCP 请求凭证：
 浏览器门户 Cookie 是第三种东西：只证明浏览器里的 Nova 登录态，用于门户和 OAuth 授权页，
 **不是 MCP 访问令牌**。
 
-八张业务表，全部在 `nova` schema（另有 `nova.schema_migrations`）：
+九张业务表，全部在 `nova` schema（另有 `nova.schema_migrations`）：
 
 ```text
 users ──┬─ nju_sessions              （每用户最多 1 个 live，CASTGC 用 AES-GCM 封存）
-        ├─ agent_sessions ──────── agent_login_requests（一次性 state）
+        ├─ agents ── agent_sessions ── agent_login_requests（一次性 state）
         └─ oauth_clients ───────── oauth_authorization_codes / oauth_tokens
 events                                （审计，不含秘密）
 ```
@@ -159,9 +159,10 @@ claims。
 
 ### 迁移规则
 
-`runMigrations()` 把每个文件的 SHA-256 存在 `nova.schema_migrations`。已应用的迁移一旦
-被修改，启动会报 `Migration ... was modified after being applied`。历史迁移保持原样；
-删表/删列/删数据都写成新迁移（例如 `009_remove_legacy.sql`）。
+`runMigrations()` 把每个文件的 SHA-256 存在 `nova.schema_migrations`。当前只有空库基线
+`001_init.sql`；它一旦被应用就不要修改，否则启动会报
+`Migration ... was modified after being applied`。删表/删列/删数据要追加新的
+`0NN_*.sql`；旧库不能靠基线升级，只能重建。
 
 ---
 
@@ -180,7 +181,7 @@ npm run test:all
 | `test/unit/core-errors.test.ts`   | `NovaError` → 公开错误的脱敏边界                              |
 | `test/unit/portal-pages.test.ts`  | 门户 HTML 转义                                                  |
 | `test/unit/migrations.test.ts`    | 已应用迁移的校验和快照；新增迁移必须同步更新                   |
-| `test/integration/schema.test.ts` | 空白库由 001→011 建成当前模型；无 `NOVA_TEST_DATABASE_URL` 时 skip |
+| `test/integration/schema.test.ts` | 空白库由 `001_init.sql` 建成当前模型；无 `NOVA_TEST_DATABASE_URL` 时 skip |
 
 单元测试只碰纯函数和内存对象；集成测试只连 `NOVA_TEST_DATABASE_URL`，并会执行迁移，
 **不要指向生产库**。登录、并发会话、OAuth 轮换等端到端用例尚未随仓库提供，需要时在

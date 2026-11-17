@@ -8,9 +8,8 @@
 -- Re-running it is safe and is part of every deploy. It must be a superuser
 -- because the second run has to reclaim objects already owned by the NOLOGIN
 -- people_view_owner/people_provisioner roles before replacing and transferring
--- them again. A later migration cannot replace those objects directly; see
--- db/migrations/011_people_self_access.sql. The running application never
--- receives this credential.
+-- them again. The baseline creates the initial objects; this file owns their
+-- policy DDL. The running application never receives this credential.
 
 \set ON_ERROR_STOP on
 
@@ -102,9 +101,10 @@ revoke all on all functions in schema people from public;
 grant usage on schema people to
   nova_gateway, app_user, people_view_owner, people_provisioner;
 
--- Policy DDL for existing 010 objects lives here, not in 011. By the time this
--- file runs, those objects belong to NOLOGIN roles; the superuser has just
--- reclaimed them above, so it can replace them without changing ownership.
+-- Policy DDL for the people objects created by the baseline lives here, not in
+-- the baseline itself. By the time this file runs, those objects belong to
+-- NOLOGIN roles; the superuser has just reclaimed them above, so it can replace
+-- them without changing ownership.
 -- ensure_principal provisions the child role on first login, but it must never
 -- re-enable a principal an administrator disabled. Revocation is therefore a
 -- durable database state, not something the next login can undo.

@@ -123,9 +123,9 @@ docker/postgres/init/01-bootstrap.sh
 
 `db/grants.sql` 必须以 bootstrap 超级用户执行，不能以 `nova_migrator` 执行：第二次部署
 时函数/视图已经属于 `people_view_owner`/`people_provisioner`，需要超级用户先收回所有权、
-撤销 `PUBLIC` EXECUTE，再替换 010 的视图/`ensure_principal` 并重新授权。因此 010 的
-既有 people 对象策略 DDL 固定在 `db/grants.sql`；`011_people_self_access.sql` 只新增
-`principal_for_person`，不修改已转移所有权的对象。迁移角色只做 DDL，不承担授权。
+撤销 `PUBLIC` EXECUTE，再替换基线里的视图/`ensure_principal` 并重新授权。因此 people
+对象策略 DDL 固定在 `db/grants.sql`；迁移基线只创建初始对象，不承担授权。迁移角色只做
+DDL，不承担授权。
 
 ### 手工/托管 PostgreSQL
 
@@ -230,9 +230,9 @@ select people.principal_for_person('<active-person-uuid>');              -- u_�
   bootstrap/grants 重建基础角色，用户下次登录时 `ensure_principal` 会补建自己的子角色。
 - **TLS**：云数据库用内网地址；跨网络必须 `NOVA_DB_SSL=require`，默认校验证书。不要用
   `NOVA_DB_SSL_REJECT_UNAUTHORIZED=false` 长期绕过。
-- **迁移**：只追加，不改已应用文件；`nova.schema_migrations` 有 SHA-256 校验。010 的
-  people 视图/函数策略由 `db/grants.sql` 幂等替换，011 只新增函数；不要把 010 的策略
-  再写进新迁移，否则会因 NOLOGIN owner 无法替换而失败。
+- **迁移**：当前只有空库基线 `001_init.sql`；上线后只追加，不改已应用文件；
+  `nova.schema_migrations` 有 SHA-256 校验。people 视图/函数策略由 `db/grants.sql`
+  幂等替换；不要把策略 DDL 再写进基线或新迁移，否则会因 NOLOGIN owner 无法替换而失败。
 - **审计**：`people` 的读取目前没有逐行审计；需要合规审计时在网关层记录“哪个 person
   角色、哪个工具、何时”，不要记录原始身份或 CASTGC。
 

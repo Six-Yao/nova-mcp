@@ -111,7 +111,8 @@ store.ts                    事务、锁顺序、跨语句编排；实现 api.ts
 - `store.ts` 不拼 SQL，只选择语句、控制事务和传参。
 - 应用模块拿到的是 `AuthStore` / `OAuthStore` 这类聚合端口，不是通用
   `select(table, where)`。持久化实现可以换，但端口动词不变。
-- 历史迁移只追加，不改已应用文件；校验和由 `nova.schema_migrations` 强制。
+- 现有 `001_init.sql` 是空库基线；上线后只追加新迁移，不改已应用文件；校验和由
+  `nova.schema_migrations` 强制。
 
 ## 6. HTTP 组合
 

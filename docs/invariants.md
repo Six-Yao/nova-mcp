@@ -32,15 +32,18 @@
 
 ## 数据库
 
-1. `nova` 和 `people` schema 由 `db/migrations/001..011` 建立；已应用迁移的 SHA-256 被
-   `nova.schema_migrations` 记录，禁止修改。
-2. 新迁移只能追加。删表/删列/删数据要先备份并明确确认（例如 `009_remove_legacy.sql`）。
+1. `nova` 和 `people` schema 由空库基线 `db/migrations/001_init.sql` 建立；已应用基线的
+   SHA-256 被 `nova.schema_migrations` 记录，禁止修改。
+2. 新迁移只能追加。删表/删列/删数据要先备份并明确确认。历史 `002`–`011` 已删除，旧库
+   没有原地升级路径，只能重建。
 3. 后台保活使用 `FOR UPDATE SKIP LOCKED` 和 lease；多副本不能重复处理同一会话。
-4. `nova` 的用户级查询必须显式带 `userId`；跨用户查询只允许出现在明确的后台任务中。
-5. `people` 只能通过 `v_self_*` security-barrier 视图读取：网关在事务里 `SET LOCAL ROLE`
+4. 持久身份链是 `users 1:n agents 1:n agent_sessions`。`agent_sessions.agent_id` 可以为空
+   （尚未绑定/旧连接）；`events.agent_id` 记录持久 Agent，`agent_session_id` 只记录连接。
+5. `nova` 的用户级查询必须显式带 `userId`；跨用户查询只允许出现在明确的后台任务中。
+6. `people` 只能通过 `v_self_*` security-barrier 视图读取：网关在事务里 `SET LOCAL ROLE`
    到由 person UUID 派生并校验的 `u_<32 hex>`，`app_user` 没有基表权限；不得把不可信
    输入拼进 SQL。
-6. 网关不直接读 `people` 基表；读取 self 视图前必须先确认 `principal_for_person` 返回
+7. 网关不直接读 `people` 基表；读取 self 视图前必须先确认 `principal_for_person` 返回
    的角色与派生值一致，没有映射/被禁用/inactive 时失败关闭，不退回共享账号或空查询。
    当前只有一个 `Store.readSelfPerson` 读取入口，MCP 尚未暴露资料读取工具。
 

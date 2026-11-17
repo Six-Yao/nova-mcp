@@ -4,6 +4,7 @@
  */
 export const TABLES = {
   users: 'nova.users',
+  agents: 'nova.agents',
   sessions: 'nova.nju_sessions',
   agentSessions: 'nova.agent_sessions',
   agentLoginRequests: 'nova.agent_login_requests',

@@ -41,7 +41,7 @@ async function withPool(run: (pool: Pool) => Promise<void>): Promise<void> {
   }
 }
 
-test('a blank database is built by the migration chain', { skip }, async () => {
+test('a blank database is built by the baseline', { skip }, async () => {
   await withPool(async (pool) => {
     const first = await runMigrations(pool, silence());
     assert.equal(first.applied.length + first.alreadyApplied, migrations.length);
@@ -52,7 +52,7 @@ test('a blank database is built by the migration chain', { skip }, async () => {
   });
 });
 
-test('the converged schema contains only the current model', { skip }, async () => {
+test('the baseline contains the current model', { skip }, async () => {
   await withPool(async (pool) => {
     const present = await pool.query<{ table_name: string }>(
       `select table_name from information_schema.tables
@@ -62,9 +62,10 @@ test('the converged schema contains only the current model', { skip }, async () 
 
     for (const table of [
       'users',
-      'nju_sessions',
+      'agents',
       'agent_sessions',
       'agent_login_requests',
+      'nju_sessions',
       'oauth_clients',
       'oauth_authorization_codes',
       'oauth_tokens',
@@ -74,9 +75,26 @@ test('the converged schema contains only the current model', { skip }, async () 
       assert.ok(names.includes(table), `nova.${table} is missing`);
     }
 
-    // The v0.1/v0.2 compatibility model was removed by 009.
-    for (const dropped of ['connections', 'accounts', 'sessions', 'agents', 'auth_requests']) {
-      assert.ok(!names.includes(dropped), `nova.${dropped} should have been dropped`);
+    // The pre-squash compatibility model is not part of the baseline.
+    for (const dropped of ['connections', 'accounts', 'sessions', 'auth_requests']) {
+      assert.ok(!names.includes(dropped), `nova.${dropped} should not exist`);
+    }
+
+    const columns = await pool.query<{ table_name: string; column_name: string }>(
+      `select table_name, column_name from information_schema.columns
+        where table_schema = 'nova'
+          and table_name in ('agents', 'agent_sessions', 'events')
+        order by table_name, ordinal_position`,
+    );
+    const columnNames = new Set(columns.rows.map((row) => `${row.table_name}.${row.column_name}`));
+    for (const column of [
+      'agents.id',
+      'agents.user_id',
+      'agents.name',
+      'agent_sessions.agent_id',
+      'events.agent_id',
+    ]) {
+      assert.ok(columnNames.has(column), `nova.${column} is missing`);
     }
   });
 });

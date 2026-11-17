@@ -34,10 +34,20 @@ export interface SessionRow {
   updated_at: Date;
 }
 
+export interface AgentRow {
+  id: string;
+  user_id: string;
+  name: string;
+  created_at: Date;
+  last_seen_at: Date | null;
+  revoked_at: Date | null;
+}
+
 export interface AgentSessionRow {
   id: string;
   session_hash: Buffer;
   user_id: string | null;
+  agent_id: string | null;
   client_name: string | null;
   client_version: string | null;
   user_agent: string | null;
@@ -52,6 +62,7 @@ export interface AgentSessionRow {
 export interface EventRow {
   id: string;
   user_id: string | null;
+  agent_id: string | null;
   agent_session_id: string | null;
   session_id: string | null;
   event_type: string;

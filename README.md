@@ -387,7 +387,8 @@ state 只能消费一次，并与 Agent 会话绑定；换成另一个会话的 
 | --- | --- |
 | `nova.users` | 一个 NJU 主体一行；`lower(username)` 唯一，`identity` 保存 CAS 释放的属性 |
 | `nova.nju_sessions` | 加密的 CASTGC、状态、校验时间、保活退避；每个用户最多一个 live 会话 |
-| `nova.agent_sessions` | 每个 MCP 会话一行；只存 `Mcp-Session-Id` 的哈希和绑定用户 |
+| `nova.agents` | 持久 Agent 名册；一个用户可有多行，`agent_sessions.agent_id` 指向它 |
+| `nova.agent_sessions` | 每条 MCP 连接一行；只存 `Mcp-Session-Id` 的哈希，`agent_id` 指向持久 Agent |
 | `nova.agent_login_requests` | 一次性浏览器登录 state；只存哈希，绑定到 `agent_sessions` |
 | `nova.oauth_clients` | 动态注册的公开 OAuth 客户端；不存 client secret |
 | `nova.oauth_authorization_codes` | 5 分钟一次性授权码；只存 keyed HMAC 哈希 |
@@ -613,8 +614,9 @@ OAuth 授权页同样会显示客户端名称、回调主机和权限。只批�
 
 ## 升级与迁移
 
-升级前先备份数据库和 `NOVA_MASTER_KEY`。迁移是 append-only 的，已应用的迁移会校验
-SHA-256，改表改数据都写新文件；每个迁移做了什么、空白库上如何执行，见
+升级前先备份数据库和 `NOVA_MASTER_KEY`。当前仓库只有一份空库基线
+`db/migrations/001_init.sql`，不再保留 `002`–`011` 的历史链。已应用的基线会校验
+SHA-256；以后改表要追加新文件。旧库没有原地升级路径，见
 [`db/migrations/README.md`](db/migrations/README.md)。
 
 **全新部署**（空库）：
@@ -629,18 +631,16 @@ DATABASE_URL=postgres://nova_migrator:...@db:5432/nova_mcp npm run migrate:prod
 psql "postgres://ADMIN@db:5432/nova_mcp" -v ON_ERROR_STOP=1 -f db/grants.sql
 ```
 
-**已有部署**：跑 `npm run migrate:prod`，然后**每次**迁移批次后都要以 bootstrap 超级用户
-重跑 `db/grants.sql`。`010` / `011` 之后尤其必要，否则函数/视图所有权、`SET LOCAL ROLE`
-所需授权和 people 自助视图不会生效。
+**已有部署**：旧库的校验和与当前基线不同，`npm run migrate:prod` 会拒绝启动。确认可以
+丢弃旧数据后，删除 `nova` / `people` schema（或换新库），重新执行上面的三步；不要直接
+在生产库上重建而不备份。每次迁移批次后都要以 bootstrap 超级用户重跑 `db/grants.sql`，
+否则函数/视图所有权、`SET LOCAL ROLE` 所需授权和 people 自助视图不会生效。
 
-`002`–`009` 含从 v0.1/v0.2 收敛过来的回填和清理；在全新的数据库上它们匹配 0 行，是
-no-op，保留它们是为了让已有库沿同一条链升级。删掉会让空白库装不起来。
+### 旧版本（v0.1 / v0.2）
 
-### 从 v0.2 升级
-
-当前版本 `0.3.0`（迁移 001–011）。旧的 `nova_conn_…` / `nova_pat_…` 配置会得到
-`401`，必须改为 OAuth（`/mcp`）或浏览器会话（`/mcp?session=1`）；旧令牌无法迁移，
-也不会被恢复。Host 需要重新发现 OAuth 元数据，或重新 `initialize` 获取新的
+当前版本 `0.3.0`（单一基线 `001_init.sql`）。旧的 `nova_conn_…` / `nova_pat_…` 配置会
+得到 `401`，必须改为 OAuth（`/mcp`）或浏览器会话（`/mcp?session=1`）；旧令牌和旧库
+都不迁移，也不会被恢复。Host 需要重新发现 OAuth 元数据，或重新 `initialize` 获取新的
 `Mcp-Session-Id`。
 
 ---
@@ -656,7 +656,7 @@ npm run build
 ```
 
 单元测试覆盖配置解析与校验、AES-GCM 密钥封装、签名 Cookie、令牌与指纹、错误脱敏、
-HTML 转义，以及一份已应用迁移的校验和快照。集成测试在一次性库上验证 001→011 能从空白库
+HTML 转义，以及一份基线的校验和快照。集成测试在一次性库上验证 `001_init.sql` 能从空白库
 建成当前模型；没有设置 `NOVA_TEST_DATABASE_URL` 时整组跳过，不会假绿。
 
 登录、并发会话、OAuth 轮换等端到端用例目前不在仓库里。补测试时放进 `test/integration/`，
@@ -688,7 +688,7 @@ HTML 转义，以及一份已应用迁移的校验和快照。集成测试在一
 | `CAS_LOGIN_REJECTED` | 直接显示 CAS 返回的原始提示（如密码错误、账号锁定）；没有提示时显示通用失败说明 |
 | `CAS_SERVICE_REJECTED` | 直接显示 CAS 服务页的原始提示；按提示检查 `NOVA_CAS_SERVICE` 是否已注册 |
 | 启动时报 `EADDRINUSE` | 同一端口已有 Nova 实例；停掉旧进程或换端口 |
-| 迁移报 checksum 不一致 | 不要改历史迁移；恢复数据库或使用与代码匹配的迁移版本 |
+| 迁移报 checksum 不一致 | 不要改已应用基线；旧库重建，或使用与代码匹配的数据库 |
 | 浏览器直连 `/mcp` 被 CORS 拒绝 | Nova 只允许门户同源；改由服务端 MCP Host 连接 |
 
 > Agent 会话 ID 和登录链接都是凭证。不要把门户生成的 JSON、`Mcp-Session-Id` 或

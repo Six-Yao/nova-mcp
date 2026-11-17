@@ -115,7 +115,7 @@ export async function assertDatabaseProvisioned(pool: Pool): Promise<void> {
   if (missing.length > 0) {
     throw new NovaError(
       'DB_NOT_PROVISIONED',
-      'Database roles or grants are missing. Apply migrations (011+), run db/grants.sql as the bootstrap superuser, then restart nova-mcp.',
+      'Database roles or grants are missing. Apply the database baseline (db/migrations/001_init.sql), run db/grants.sql as the bootstrap superuser, then restart nova-mcp.',
       { details: { missing } },
     );
   }
