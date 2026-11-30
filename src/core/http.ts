@@ -208,9 +208,15 @@ export function isSameOriginRequest(
   publicOrigin: string,
 ): boolean {
   const origin = headerValue(request, "origin");
-  if (origin) return origin === publicOrigin;
+  if (origin) {
+    try {
+      if (new URL(origin).origin !== publicOrigin) return false;
+    } catch {
+      return false;
+    }
+  }
   const fetchSite = headerValue(request, "sec-fetch-site");
-  if (fetchSite) return fetchSite === "same-origin" || fetchSite === "none";
+  if (fetchSite === "cross-site") return false;
   return true;
 }
 
