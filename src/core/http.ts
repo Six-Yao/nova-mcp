@@ -208,14 +208,17 @@ export function isSameOriginRequest(
   publicOrigin: string,
 ): boolean {
   const origin = headerValue(request, "origin");
-  if (origin) {
+  const fetchSite = headerValue(request, "sec-fetch-site");
+  if (origin === "null") {
+    // Sandboxed in-app browsers submit same-origin forms with an opaque origin.
+    if (fetchSite !== "same-origin" && fetchSite !== "none") return false;
+  } else if (origin) {
     try {
       if (new URL(origin).origin !== publicOrigin) return false;
     } catch {
       return false;
     }
   }
-  const fetchSite = headerValue(request, "sec-fetch-site");
   if (fetchSite === "cross-site") return false;
   return true;
 }

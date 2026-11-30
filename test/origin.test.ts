@@ -60,10 +60,37 @@ test("rejects a mismatched origin", () => {
   );
 });
 
-test("rejects an invalid origin", () => {
+test("accepts an opaque same-origin form post", () => {
   assert.equal(
     isSameOriginRequest(
       request({ origin: "null", "sec-fetch-site": "same-origin" }),
+      publicOrigin,
+    ),
+    true,
+  );
+});
+
+test("rejects an opaque cross-site form post", () => {
+  assert.equal(
+    isSameOriginRequest(
+      request({ origin: "null", "sec-fetch-site": "cross-site" }),
+      publicOrigin,
+    ),
+    false,
+  );
+});
+
+test("rejects an opaque origin without fetch metadata", () => {
+  assert.equal(
+    isSameOriginRequest(request({ origin: "null" }), publicOrigin),
+    false,
+  );
+});
+
+test("rejects an invalid origin", () => {
+  assert.equal(
+    isSameOriginRequest(
+      request({ origin: "not a url", "sec-fetch-site": "same-origin" }),
       publicOrigin,
     ),
     false,
