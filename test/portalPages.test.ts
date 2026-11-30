@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { ManagedMcp, OAuthClient } from "../src/core/api.js";
-import { renderApp, renderConsent } from "../src/portal/api.js";
+import type {
+  DataResourceDescriptor,
+  ManagedMcp,
+  OAuthClient,
+} from "../src/core/api.js";
+import { renderApp, renderConsent, renderDocs } from "../src/portal/api.js";
 import { user } from "./helpers.js";
 
 const mcp: ManagedMcp = {
@@ -70,4 +74,29 @@ test("consent page names the requester without a scope list", () => {
   assert.doesNotMatch(html, /本次授予的 scope/);
   assert.doesNotMatch(html, /Scope 能力上限/);
   assert.doesNotMatch(html, /type="checkbox"/);
+});
+
+test("docs page renders the adapter resource catalog", () => {
+  const resources: DataResourceDescriptor[] = [{
+    namespace: "academic",
+    resource: "timetable",
+    schema: "nju.academic.timetable",
+    version: 1,
+    scope: "nju-academic:read",
+    params: ["term"],
+    description: "<script>alert(1)</script>",
+  }];
+
+  const html = renderDocs("https://nova.example", resources);
+
+  assert.match(html, /academic\/timetable/);
+  assert.match(html, /nju-academic:read/);
+  assert.match(html, /nju\.academic\.timetable/);
+  assert.match(html, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
+  assert.doesNotMatch(html, /<script>alert\(1\)<\/script>/);
+});
+
+test("docs page states when no data resource is published", () => {
+  const html = renderDocs("https://nova.example", []);
+  assert.match(html, /当前没有已发布的数据接口。/);
 });

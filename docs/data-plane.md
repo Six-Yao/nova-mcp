@@ -102,9 +102,14 @@ Authorization: Bearer <data token>
 
 ### 资源目录
 
-| resource | scope | params | schema |
-| --- | --- | --- | --- |
-| `academic/timetable` | `nju-academic:read` | `term`（可选） | `nju.academic.timetable` v1 |
+下表由各 adapter 导出的 `RESOURCES` 生成，`npm run docs:data` 刷新，`npm run docs:check`
+校验是否过期。公开 `/docs` 页面读取同一份注册表，避免网页与契约文档各维护一份。
+
+<!-- data-resources:begin -->
+| resource | scope | params | schema | 功能 |
+| --- | --- | --- | --- | --- |
+| `academic/timetable` | `nju-academic:read` | `term` | `nju.academic.timetable` v1 | 课程表 |
+<!-- data-resources:end -->
 
 `term` 必须形如 `2026-2027-1`，即 `YYYY-YYYY-1|2`。省略时由 adapter 决定默认学期。
 

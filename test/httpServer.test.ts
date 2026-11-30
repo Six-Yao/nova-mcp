@@ -70,6 +70,7 @@ function serverUnderTest(overrides: {
     ...overrides.oauth,
   } as unknown as OAuthService;
   const data = {
+    catalog: () => [],
     discover: async () => ({ resources: [] }),
     read: async () => {
       throw new Error("unused");

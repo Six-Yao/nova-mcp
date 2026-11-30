@@ -133,7 +133,8 @@ planned_code:
 3. 必填章节存在且非空；
 4. `current` 文档的 `code` 路径存在；`planned_code` 只出现在目标/契约文档；
 5. 相对链接可解析；
-6. 文档中没有秘密和真实用户数据。
+6. 文档中没有秘密和真实用户数据；
+7. `data-plane.md` 的资源目录与 adapter 导出的 `RESOURCES` 一致。
 
 此外仍需按第 6 节做人工检查，并运行 `npm run arch:check`、`npm run typecheck`、
 `npm test`。

@@ -49,6 +49,10 @@ export class DataPlane {
 
   constructor(private readonly options: DataPlaneOptions) {}
 
+  catalog(): DataResourceDescriptor[] {
+    return this.options.registry.list(this.options.registry.scopes());
+  }
+
   async discover(token: string): Promise<Record<string, unknown>> {
     const claims = this.verify(token);
     await this.recheck(claims);

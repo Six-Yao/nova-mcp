@@ -255,7 +255,10 @@ async function route(
     sendHtml(
       response,
       200,
-      renderDocs(options.config.publicBaseUrl.toString().replace(/\/$/, "")),
+      renderDocs(
+        options.config.publicBaseUrl.toString().replace(/\/$/, ""),
+        options.data.catalog(),
+      ),
     );
     return;
   }

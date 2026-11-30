@@ -31,8 +31,8 @@ const SINGLE_SECTION_PATTERN = /(\d{1,2})\s*节/;
 const WEEKS_PATTERN =
   /\d{1,2}(?:\s*-\s*\d{1,2})?\s*周(?:\s*\([单双]\))?(?:\s*[,，]\s*\d{1,2}(?:\s*-\s*\d{1,2})?\s*周(?:\s*\([单双]\))?)*/;
 
-function resource(): DataResourceDescriptor {
-  return {
+export const RESOURCES: readonly DataResourceDescriptor[] = [
+  {
     namespace: "academic",
     resource: "timetable",
     schema: "nju.academic.timetable",
@@ -40,8 +40,8 @@ function resource(): DataResourceDescriptor {
     scope: "nju-academic:read",
     params: ["term"],
     description: "课程表",
-  };
-}
+  },
+];
 
 function validateTerm(term: string | undefined): string | null {
   if (term === undefined) return null;
@@ -233,7 +233,7 @@ export interface AcademicAdapterOptions {
 
 export class AcademicAdapter implements DataAdapter {
   readonly namespace = "academic";
-  readonly resources = [resource()];
+  readonly resources = RESOURCES;
 
   constructor(private readonly options: AcademicAdapterOptions) {}
 

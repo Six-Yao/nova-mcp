@@ -27,6 +27,8 @@ MCP 工具。
 ### 放置位置
 
 - 数据源 adapter：`src/data/adapters/<namespace>.ts`。
+- 每个 adapter 文件导出 `RESOURCES`，作为数据目录、仓库资源表和公开 `/docs` 的单一
+  来源。
 - 同一数据源的解析辅助：`src/data/adapters/<namespace>/` 内部文件。
 - 公共类型仍放 `src/core/domain.ts`；跨模块窄接口放 `src/core/contracts.ts`。
 - adapter 从 `src/data/api.ts` 导出，由 `src/index.ts` 注册到 `DataRegistry`。
@@ -122,9 +124,10 @@ schema    = nju.academic.timetable，version 1
 1. 确认数据源、resource 名、scope、参数和 schema 版本。
 2. 在对应 adapter 中增加 descriptor 和读取分支。
 3. 如果新增数据源，在 `src/index.ts` 注册 adapter。
-4. 更新 [`data-plane.md`](./data-plane.md) 的资源目录和 DTO。
-5. 添加参数校验、规范化、上游失败和空数据测试。
-6. 跑 `docs:check`、`arch:check`、`typecheck`、`test`。
+4. 更新 [`data-plane.md`](./data-plane.md) 的 DTO；资源目录由 `RESOURCES` 生成，不手写。
+5. 运行 `npm run docs:data` 重新生成资源目录。
+6. 添加参数校验、规范化、上游失败和空数据测试。
+7. 跑 `docs:check`、`arch:check`、`typecheck`、`test`。
 
 ### 测试边界
 

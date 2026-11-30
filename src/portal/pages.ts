@@ -1,6 +1,7 @@
 import {
   escapeHtml,
   type Agent,
+  type DataResourceDescriptor,
   type ManagedMcp,
   type ManagedMcpInstallation,
   type OAuthClient,
@@ -107,7 +108,28 @@ export function renderHome(mcps: ManagedMcp[], user: PageUser | null): string {
   );
 }
 
-export function renderDocs(baseUrl: string): string {
+function renderResourceTable(resources: readonly DataResourceDescriptor[]): string {
+  if (resources.length === 0) {
+    return `<p class="muted">当前没有已发布的数据接口。</p>`;
+  }
+  const rows = resources
+    .map(
+      (resource) => `<tr>
+<td><code>${escapeHtml(resource.namespace)}/${escapeHtml(resource.resource)}</code></td>
+<td><code>${escapeHtml(resource.scope)}</code></td>
+<td>${resource.params.length === 0 ? "—" : resource.params.map((param) => `<code>${escapeHtml(param)}</code>`).join(", ")}</td>
+<td><code>${escapeHtml(resource.schema)}</code> v${escapeHtml(String(resource.version))}</td>
+<td>${escapeHtml(resource.description)}</td>
+</tr>`,
+    )
+    .join("");
+  return `<table><tr><th>resource</th><th>scope</th><th>参数</th><th>schema</th><th>功能</th></tr>${rows}</table>`;
+}
+
+export function renderDocs(
+  baseUrl: string,
+  resources: readonly DataResourceDescriptor[],
+): string {
   const origin = escapeHtml(new URL(baseUrl).origin);
   return layout(
     `<h1>下游接入</h1>
@@ -138,10 +160,9 @@ Authorization: Bearer &lt;X-Nova-Data-Token&gt;</pre>
 <p>Nova 把短期 data token 放在 <code>X-Nova-Data-Token</code> 请求头转发给上游；调用数据面时把它放进 <code>Authorization: Bearer</code>。数据 token 只用于数据面，不能访问 <code>/mcp</code>。</p>
 <p class="muted">数据面不接受任意 URL、host 或自定义 header。数据仅在用户会话有效且安装未撤销时返回。</p>
 <h2>5. 当前数据接口</h2>
-<table><tr><th>resource</th><th>scope</th><th>参数</th><th>schema</th></tr>
-<tr><td><code>academic/timetable</code></td><td><code>nju-academic:read</code></td><td><code>term</code> 可选</td><td><code>nju.academic.timetable</code> v1</td></tr>
-</table>
-<p><code>term</code> 形如 <code>2026-2027-1</code>。课表来自 ehall「我的课表」。当前没有考试、成绩、<code>library</code> 或 <code>card</code> 数据接口；对应 scope 不代表已有 resource。</p>
+<p>以下目录由当前注册的 adapter 生成；scope 是能力上限，子 MCP 在工具执行时按需选择 resource。</p>
+${renderResourceTable(resources)}
+<p><code>term</code> 形如 <code>2026-2027-1</code>。课表来自 ehall「我的课表」。没有注册 resource 的 scope 不会出现在目录中。</p>
 <h3>academic/timetable</h3>
 <pre>{
   "schema": "nju.academic.timetable",
