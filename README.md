@@ -22,6 +22,19 @@ npm start
 `node dist/index.js db:migrate` 和 `node dist/index.js mcp:register -- ...` 执行
 管理命令。
 
+Docker Compose 部署时，`app` 只发布到宿主机 `127.0.0.1:3000`，`db` 只在容器网络内
+可达。首次部署生成 `.env` 并重建数据库：
+
+```bash
+./scripts/deploy-docker.sh --reset https://nova.example.edu
+```
+
+之后更新代码时不要带 `--reset`，避免清空数据库：
+
+```bash
+./scripts/deploy-docker.sh
+```
+
 管理员注册受管 MCP：
 
 ```bash
