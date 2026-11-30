@@ -1,15 +1,17 @@
 ---
 date: 2026-11-30
-status: target
-planned_code:
+status: current
+code:
   - src/mcp/proxy.ts
   - src/auth/sessionService.ts
+  - src/auth/sessionAccess.ts
   - src/persistence/api.ts
   - src/server/http.ts
   - src/data/api.ts
   - src/data/registry.ts
-  - src/data/envelope.ts
+  - src/data/plane.ts
   - src/data/adapters/academic.ts
+  - db/migrations/001_initial.sql
 ---
 
 # Data Plane
@@ -233,14 +235,17 @@ card adapter
 - **按字段或按功能拆 scope。** scope 会爆炸；按域授权，adapter 内部再细分。
 - **跨用户共享缓存。** 降低取数成本，但会造成数据串线和隐私泄露。
 
-## 落地状态
+## 实现状态
 
-本分支不包含实现：`src/data/`、数据面端点、data token、discovery 和第一个 adapter
-都还未落地。具体实现位置由 `planned_code` 提示，不代表本分支已有代码。
+当前实现包含数据面路由、data token 验签、discovery、按用户隔离的短缓存、限流、
+审计和 `academic` adapter。`academic` 的上游地址由管理员通过
+`NOVA_ACADEMIC_BASE_URL` 配置，adapter 只访问该 origin 下的固定路径：
+`/api/timetable`、`/api/exams`、`/api/grades`。
 
-落地后必须：
+当前参数和错误路径测试覆盖：
 
-1. 把本文件 `status` 改为 `current`；
-2. 删除 `planned_code`，改成真实路径；
-3. 同步 `architecture.md`、`AGENTS.md`、`docs/README.md` 和 `invariants.md`；
-4. 至少有一个真实 adapter、一个下游接入记录和一组错误路径测试。
+- token audience、签名、过期、scope 过滤，以及 discovery 的会话/安装复检；
+- 未声明参数、未注册 resource、安装撤销和会话失效；
+- 缓存按用户、principal 隔离，参数进入缓存键（实现键还包含 resource 和 schema
+  版本）；
+- 数据读取审计不包含 payload 和凭据。

@@ -1,0 +1,76 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  createKeyRing,
+  decryptSecret,
+  deriveKey,
+  encryptSecret,
+  parseMasterKey,
+  pkceChallenge,
+  signJwt,
+  verifyJwt,
+} from "../src/core/api.js";
+
+const masterKey = Buffer.alloc(32, 7);
+const keyRing = createKeyRing(masterKey);
+const now = Math.floor(Date.now() / 1000);
+
+test("HKDF derivation is deterministic and purpose-separated", () => {
+  assert.deepEqual(deriveKey(masterKey, "a"), deriveKey(masterKey, "a"));
+  assert.notDeepEqual(deriveKey(masterKey, "a"), deriveKey(masterKey, "b"));
+});
+
+test("Ed25519 JWT signs, verifies and enforces audience", () => {
+  const token = signJwt(
+    {
+      iss: "https://nova.example",
+      sub: "user-1",
+      aud: "calendar",
+      iat: now,
+      exp: now + 300,
+      jti: "jti-1",
+      scope: "calendar:read",
+    },
+    keyRing,
+  );
+  const claims = verifyJwt(token, {
+    publicKey: keyRing.assertionPublicKey,
+    expectedKeyId: keyRing.assertionKeyId,
+    audience: "calendar",
+    issuer: "https://nova.example",
+    nowSeconds: now,
+  });
+  assert.equal(claims.sub, "user-1");
+  assert.throws(
+    () =>
+      verifyJwt(token, {
+        publicKey: keyRing.assertionPublicKey,
+        audience: "other",
+        nowSeconds: now,
+      }),
+    /audience mismatch/,
+  );
+});
+
+test("AES-256-GCM binds ciphertext to associated data", () => {
+  const envelope = encryptSecret(keyRing.castgc, "CASTGC-secret", "session-1");
+  assert.equal(decryptSecret(keyRing.castgc, envelope, "session-1"), "CASTGC-secret");
+  assert.throws(() => decryptSecret(keyRing.castgc, envelope, "session-2"));
+  const tampered = envelope.slice(0, -2) + "AA";
+  assert.throws(() => decryptSecret(keyRing.castgc, tampered, "session-1"));
+});
+
+test("PKCE S256 matches RFC 7636 vector", () => {
+  assert.equal(
+    pkceChallenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"),
+    "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
+  );
+});
+
+test("master key accepts base64 and rejects short values", () => {
+  const base64 = Buffer.alloc(32, 9).toString("base64");
+  assert.equal(parseMasterKey(base64).length, 32);
+  const hex = Buffer.alloc(32, 9).toString("hex");
+  assert.deepEqual(parseMasterKey(hex), Buffer.alloc(32, 9));
+  assert.throws(() => parseMasterKey("short"));
+});

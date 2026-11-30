@@ -1,7 +1,7 @@
 # Nova 文档索引
 
-`main` 分支只保存规范与目标，不保存实现代码。上一版完整实现和旧文档在 `archive`
-分支，只作为参考，不自动成为新实现的约束。
+`main` 分支保存当前实现、规范与契约。上一版完整实现和旧文档在 `archive` 分支，
+只作为参考，不自动成为当前实现的约束。
 
 ## 1. 状态图例
 
@@ -9,7 +9,7 @@
 | --- | --- |
 | `target` | 已确认的目标，尚未实现 |
 | `contract` | 对外接口或安全契约 |
-| `current` | 实现分支中已落地，可验证；本分支默认不使用 |
+| `current` | 已落地并通过当前分支的门禁与测试 |
 | `—` | 规范或索引文档，不参与实现状态 |
 
 ## 2. 阅读路线
@@ -28,10 +28,10 @@
 | --- | --- | --- |
 | `AGENTS.md`（仓库根） | — | Agent 工作协议、目标模块、边界规则 |
 | `docs/AGENTS.md` | — | 文档写作规范 |
-| `docs/architecture.md` | target | 目标模块、依赖矩阵、能力边界 |
-| `docs/managed-mcp.md` | contract | 受管 MCP 身份与代理契约 |
-| `docs/data-plane.md` | target | 南大数据面契约 |
-| `docs/invariants.md` | contract | 安全底线 |
+| `docs/architecture.md` | current | 模块、依赖矩阵、能力边界 |
+| `docs/managed-mcp.md` | current | 受管 MCP 身份与代理契约 |
+| `docs/data-plane.md` | current | 南大数据面契约 |
+| `docs/invariants.md` | current | 安全底线 |
 
 ## 4. 单一事实来源
 
@@ -44,13 +44,13 @@
 | 下游数据 resource、token、错误码 | `docs/data-plane.md` |
 | 密钥、会话、OAuth、数据面安全底线 | `docs/invariants.md` |
 
-## 5. 实现落地时
+## 5. 开发与验证
 
 1. 先读 `AGENTS.md` 和对应契约文档，确认目标与非目标。
-2. 建立代码结构、测试和门禁；不要从 `archive` 直接复制实现。
-3. 实现与文档不一致时，先改文档并得到确认，再改代码。
-4. 把对应文档的 `status` 改为 `current`，用真实 `code` 替换 `planned_code`。
-5. 同步更新本索引和 `docs/AGENTS.md` 的职责表。
+2. 实现与文档不一致时，先改文档并得到确认，再改代码。
+3. 修改后运行 `npm run docs:check`、`npm run arch:check`、`npm run typecheck`、
+   `npm test`；涉及数据库并发或 OAuth 时运行 `npm run test:integration`。
+4. 契约或模块边界变化时，同步本索引、`docs/AGENTS.md` 职责表和对应契约文档。
 
 ## 6. 维护约定
 

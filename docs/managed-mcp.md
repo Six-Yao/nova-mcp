@@ -1,11 +1,12 @@
 ---
 date: 2026-11-30
-status: contract
-planned_code:
+status: current
+code:
   - src/mcp/proxy.ts
+  - src/mcp/tools.ts
   - src/auth/sessionService.ts
-  - src/persistence/statements/managedMcp.ts
-  - db/migrations/00N_managed_mcp.sql
+  - src/persistence/store.ts
+  - db/migrations/001_initial.sql
 ---
 
 # Managed MCP
@@ -21,7 +22,7 @@ OAuth 令牌。它拿到的是“这个用户、这个 principal、这个 MCP、
 
 受管 MCP 只解决身份；用户数据由数据面按需提供，见 [`data-plane.md`](./data-plane.md)。
 
-本文定义要实现的身份契约；上一版实现见 `archive` 分支，仅作参考。
+本文定义当前实现的身份契约；上一版实现见 `archive` 分支，仅作参考。
 
 ## 契约
 
@@ -178,7 +179,7 @@ JWT claims：
 | `aud` | 注册时的 `audience`；下游必须精确校验 |
 | `scope` | 空格分隔，保证是安装授权 scope 的子集 |
 | `agent_id` | 持久 Agent ID，或 `oauth:<client_id>` |
-| `nju_sub` | 南大 CAS 主体（学号/工号），可能为空 |
+| `nju_sub` | 南大 CAS 主体（学号/工号） |
 | `nju.auth_time` | 当前 CAS 会话登录时间，不是最近校验时间 |
 | `acr` | 固定 `nju-cas` |
 
@@ -196,7 +197,8 @@ JWT claims：
 - 只通过 HTTPS 获取并缓存 JWKS，未知 `kid` 时刷新一次；
 - 把断言当作 Bearer credential，不写日志、不回显。
 
-验签示例由实现提供；本文件只定义必须检查的契约。
+下游验签的最小示例见 [`examples/verify-assertion.mjs`](../examples/verify-assertion.mjs)；
+本文件只定义必须检查的契约。
 
 ## 数据访问
 
@@ -219,6 +221,8 @@ JWT claims：
   `/mcp/<slug>` 时仍使用同一 OAuth 资源，安装关系在代理层按 slug 校验。
 - Agent session 模式下，客户端需要先通过 `/mcp?session=1` 完成 `nju_login`，再把
   同一个 `Mcp-Session-Id` 用于 `/mcp/<slug>`；新客户端应优先使用 OAuth。
+- 未绑定的 Agent transport session 只有 10 分钟登录窗口；绑定成功后按
+  `NOVA_AGENT_SESSION_TTL_SECONDS` 延长。
 - 同一用户用相同 `client_name` 重新连接会复用同一个持久 Agent，因此共享安装。需要
   严格隔离时，应让客户端使用不同的稳定名称。
 - 已签发的短期断言只能等过期，不能被网关召回；因此 TTL 要短，卸载后下游应在下一次

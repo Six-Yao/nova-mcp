@@ -1,12 +1,19 @@
 ---
 date: 2026-11-30
-status: contract
-planned_code:
-  - src/core/crypto
+status: current
+code:
+  - src/core/crypto.ts
+  - src/core/config.ts
+  - src/core/http.ts
   - src/auth/sessionService.ts
+  - src/auth/sessionAccess.ts
   - src/oauth/service.ts
+  - src/portal/cookie.ts
   - src/mcp/proxy.ts
-  - db/migrations/
+  - src/data/plane.ts
+  - src/persistence/store.ts
+  - src/server/http.ts
+  - db/migrations/001_initial.sql
 ---
 
 # Invariants
@@ -16,8 +23,7 @@ planned_code:
 这些规则是 Nova 的安全与数据一致性底线。实现分支改代码前先确认没有破坏它们；如果
 必须改变，先写清楚原因、影响面和迁移方案，并与开发者确认。
 
-本文件是实现契约，不是上一版实现的描述。具体路径由 `planned_code` 提示，不代表本
-分支已有代码。
+本文件是当前实现的安全契约。具体实现路径由 frontmatter 的 `code` 列出。
 
 ## 密钥与持久化
 
@@ -27,7 +33,8 @@ planned_code:
 2. 数据库只存哈希或密文：
    - OAuth access/refresh token、Agent session、登录 state：keyed HMAC；
    - CASTGC：AES-256-GCM 信封，AAD 绑定会话 id；
-   - 门户 Cookie：HMAC 签名，不是明文用户 id。
+   - 门户 Cookie：用户标识先用 AES-256-GCM 加密，再对密文做 HMAC 签名；浏览器只
+     持有不透明值。
 3. 原始 token 只在签发响应中出现一次。日志、HTML、错误信息都不能输出它。
 4. `.env`、master key、数据库连接串不进入代码、日志、文档或提交。
 5. 新增持久化字段时先问：它是秘密、可逆标识还是公开状态？秘密和可逆标识按第 2 条
@@ -37,7 +44,8 @@ planned_code:
 
 1. 每个用户最多一个 `active` 的 NJU 会话。重复登录会 supersede 旧会话；并发登录由
    数据库约束/事务保证只有一个赢家。
-2. Agent 会话必须通过一次性 state 绑定到用户；state 只有 10 分钟且只能消费一次。
+2. 浏览器登录 state 一次性且只有 10 分钟；Agent transport session 在绑定前只有
+   10 分钟登录窗口，绑定后按配置延长。
 3. `Mcp-Session-Id` 是 Nova 自己的会话标识，不是 MCP SDK 的协议会话；SDK/transport
    的内部会话 id 不能直接暴露给客户端。
 4. 门户 Cookie 只证明浏览器登录态，不能访问 `/mcp`。
@@ -70,7 +78,7 @@ planned_code:
 6. 断言是身份凭证，不是数据载体。下游需要数据时走数据面，不要把课表、成绩等塞进
    claims。
 
-## 数据面（目标）
+## 数据面
 
 1. 只有注册在 adapter registry 里的 `namespace` / `resource` 可访问；不接受任意 URL、
    任意 host 或调用方拼接的完整路径。
@@ -97,19 +105,13 @@ planned_code:
 4. 持久身份链是 `users 1:n agents 1:n agent_sessions`；`agent_sessions.agent_id`
    可以为空（尚未绑定）；审计事件记录持久 Agent，连接 id 只标识 transport。
 5. 用户级查询必须显式带 `userId`；跨用户查询只允许出现在明确的后台任务中。
-6. `people` 只能通过 `v_self_*` security-barrier 视图读取：在事务里 `SET LOCAL ROLE`
-   到由 person UUID 派生并校验的 per-person 角色，`app_user` 没有基表权限；不得把
-   不可信输入拼进 SQL。
-7. 网关不直接读 `people` 基表；读取 self 视图前必须先确认 per-person 角色与派生值
-   一致，没有映射/被禁用/inactive 时失败关闭，不退回共享账号或空查询。
-8. 资料读取必须有单一受控入口；是否暴露为 MCP 工具由接口契约决定，不能从调用参数
-   选择“目标用户”。
-9. 数据面的缓存/审计表同样只能由 `persistence` 访问；适配器不 import `pg`，不拼 SQL。
+6. 数据面的缓存/审计表同样只能由 `persistence` 访问；适配器不 import `pg`，不拼 SQL。
 
 ## MCP / HTTP
 
 1. `/mcp` 只接受 OAuth access token 或 `?session=1` 的 Agent 会话；不接受静态 bearer。
-2. OAuth 请求会丢弃同时出现的 `Mcp-Session-Id`，防止一个用户挂到另一个用户的会话上。
+2. OAuth 身份只来自 bearer token；受管代理只有在 `Mcp-Session-Id` 已绑定到同一用户、
+   principal、MCP 和安装时才复用对应上游会话。
 3. 门户表单检查 `Origin` / `Sec-Fetch-Site`；跨站 POST 必须拒绝。
 4. HTML 输出必须经过 `escapeHtml`；CSP、`nosniff`、`DENY` 等安全头统一设置。
 5. 对外错误使用公开错误形状，不泄露 SQL、堆栈、上游 URL 或秘密。

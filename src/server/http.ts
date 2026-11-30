@@ -1,0 +1,1102 @@
+import { randomUUID } from "node:crypto";
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import {
+  AppError,
+  applySecurityHeaders,
+  asAppError,
+  bearerToken,
+  escapeHtml,
+  headerValue,
+  isSameOriginRequest,
+  parseCookies,
+  parseScopes,
+  publicJwk,
+  readForm,
+  readJson,
+  redirect,
+  sendError,
+  sendHtml,
+  sendJson,
+  serializeCookie,
+  clearCookie,
+  statusForError,
+  wantsHtml,
+  type AppConfig,
+  type AuthContext,
+  type Clock,
+  type Logger,
+} from "../core/api.js";
+import type { SessionService } from "../auth/api.js";
+import type { AuthorizeRequest, OAuthService } from "../oauth/api.js";
+import {
+  PortalCookieCodec,
+  layout,
+  renderApp,
+  renderConsent,
+  renderDashboard,
+  renderDocs,
+  renderHome,
+  renderLogin,
+  type PageUser,
+} from "../portal/api.js";
+import { McpTools, ManagedMcpProxy, toolError, type McpToolContext } from "../mcp/api.js";
+import type { DataPlane } from "../data/api.js";
+
+const PORTAL_COOKIE = "nova_portal";
+const LOGIN_STATE_COOKIE = "nova_login_state";
+
+export interface ServerOptions {
+  config: AppConfig;
+  logger: Logger;
+  clock: Clock;
+  sessions: SessionService;
+  oauth: OAuthService;
+  portalCookie: PortalCookieCodec;
+  tools: McpTools;
+  proxy: ManagedMcpProxy;
+  data: DataPlane;
+}
+
+interface RequestState {
+  requestId: string;
+}
+
+interface McpAuthState {
+  auth: AuthContext | null;
+  agentSessionId: string | null;
+  sessionToken: string | null;
+  viaBearer: boolean;
+}
+
+function decodePathSegment(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    throw new AppError("NOT_FOUND", "路径不存在。");
+  }
+}
+
+function errorPage(status: number, message: string): string {
+  return layout(
+    `<h1>${status}</h1><p class="lead">${escapeHtml(message)}</p><p><a href="/">返回首页</a></p>`,
+    { title: String(status) },
+  );
+}
+
+function safeReturnTo(value: string | null | undefined, origin: string): string {
+  const fallback = "/dashboard";
+  if (!value || !value.startsWith("/") || value.startsWith("//") || value.includes("\\")) {
+    return fallback;
+  }
+  try {
+    const url = new URL(value, origin);
+    if (url.origin !== origin) return fallback;
+    return `${url.pathname}${url.search}`;
+  } catch {
+    return fallback;
+  }
+}
+
+function parsePrincipal(value: string | null): { kind: "agent" | "oauth_client"; id: string } {
+  if (!value) throw new AppError("INVALID_INPUT", "缺少 principal。");
+  const index = value.indexOf(":");
+  if (index <= 0) throw new AppError("INVALID_INPUT", "principal 格式不正确。");
+  const kind = value.slice(0, index);
+  const id = value.slice(index + 1);
+  if ((kind !== "agent" && kind !== "oauth_client") || id.length === 0) {
+    throw new AppError("INVALID_INPUT", "principal 格式不正确。");
+  }
+  return { kind, id };
+}
+
+function oauthError(error: unknown): { status: number; body: Record<string, string> } {
+  const appError = asAppError(error);
+  const map: Record<string, string> = {
+    INVALID_CLIENT: "invalid_client",
+    INVALID_GRANT: "invalid_grant",
+    INVALID_REQUEST: "invalid_request",
+    INVALID_INPUT: "invalid_request",
+    ACCESS_DENIED: "access_denied",
+    AUTH_REQUIRED: "invalid_grant",
+    NO_ACTIVE_SESSION: "invalid_grant",
+  };
+  if (appError.code === "INTERNAL") {
+    return {
+      status: 500,
+      body: { error: "server_error", error_description: "服务器内部错误。" },
+    };
+  }
+  return {
+    status:
+      appError.code === "INVALID_CLIENT" || appError.code === "AUTH_REQUIRED"
+        ? 401
+        : appError.code === "ACCESS_DENIED"
+          ? 403
+          : 400,
+    body: {
+      error: map[appError.code] ?? "invalid_request",
+      error_description: appError.expose ? appError.message : "请求失败。",
+    },
+  };
+}
+
+function basicClientId(header: string | null): string | null {
+  if (!header) return null;
+  const match = /^Basic\s+(.+)$/i.exec(header);
+  if (!match?.[1]) return null;
+  try {
+    const decoded = Buffer.from(match[1], "base64").toString("utf8");
+    return decoded.slice(0, decoded.indexOf(":"));
+  } catch {
+    return null;
+  }
+}
+
+function oauthCors(headers: Record<string, string> = {}): Record<string, string> {
+  return {
+    "Access-Control-Allow-Origin": "*",
+    "Access-Control-Allow-Headers": "authorization, content-type",
+    "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+    ...headers,
+  };
+}
+
+function authorizeRequestFromValues(
+  values: {
+    client_id?: string | null;
+    redirect_uri?: string | null;
+    response_type?: string | null;
+    scope?: string | null;
+    state?: string | null;
+    code_challenge?: string | null;
+    code_challenge_method?: string | null;
+  },
+): AuthorizeRequest {
+  return {
+    clientId: values.client_id ?? "",
+    redirectUri: values.redirect_uri ?? "",
+    responseType: values.response_type ?? "",
+    scope: values.scope ?? "",
+    ...(values.state ? { state: values.state } : {}),
+    codeChallenge: values.code_challenge ?? "",
+    codeChallengeMethod: values.code_challenge_method ?? "",
+  };
+}
+
+export function createHttpServer(options: ServerOptions): Server {
+  return createServer((request, response) => {
+    const state = { requestId: randomUUID() };
+    const startedAt = Date.now();
+    response.once("finish", () => {
+      options.logger.info("http request", {
+        requestId: state.requestId,
+        method: request.method,
+        path: request.url?.split("?")[0],
+        status: response.statusCode,
+        durationMs: Date.now() - startedAt,
+      });
+    });
+    void route(options, request, response, state).catch((error) =>
+      handleRouteError(options, request, response, state, error),
+    );
+  });
+}
+
+async function route(
+  options: ServerOptions,
+  request: IncomingMessage,
+  response: ServerResponse,
+  state: RequestState,
+): Promise<void> {
+  const url = new URL(request.url ?? "/", options.config.publicBaseUrl);
+  const method = request.method ?? "GET";
+  applySecurityHeaders(response);
+
+  if (method === "OPTIONS" && isOAuthPath(url.pathname)) {
+    response.writeHead(204, oauthCors());
+    response.end();
+    return;
+  }
+
+  if (url.pathname === "/healthz") {
+    sendJson(response, 200, { ok: true });
+    return;
+  }
+
+  if (url.pathname === "/.well-known/nova-jwks.json" || url.pathname === "/oauth/jwks.json") {
+    sendJson(
+      response,
+      200,
+      { keys: [publicJwk(options.config.keyRing)] },
+      { "Cache-Control": "public, max-age=300" },
+    );
+    return;
+  }
+  if (url.pathname === "/.well-known/oauth-authorization-server") {
+    sendJson(response, 200, options.oauth.metadata(), oauthCors({ "Cache-Control": "public, max-age=300" }));
+    return;
+  }
+  if (url.pathname === "/.well-known/oauth-protected-resource") {
+    sendJson(
+      response,
+      200,
+      options.oauth.protectedResourceMetadata(),
+      oauthCors({ "Cache-Control": "public, max-age=300" }),
+    );
+    return;
+  }
+
+  if (method === "GET" && url.pathname === "/") {
+    const current = await currentBrowser(options, request);
+    const mcps = await options.sessions.listPublishedManagedMcps();
+    sendHtml(response, 200, renderHome(mcps, current?.page ?? null));
+    return;
+  }
+  if (method === "GET" && url.pathname === "/docs") {
+    sendHtml(
+      response,
+      200,
+      renderDocs(options.config.publicBaseUrl.toString().replace(/\/$/, "")),
+    );
+    return;
+  }
+  if (method === "GET" && url.pathname === "/login") {
+    const current = await currentBrowser(options, request);
+    const returnTo = safeReturnTo(
+      url.searchParams.get("returnTo"),
+      options.config.publicBaseUrl.origin,
+    );
+    if (current?.page.njuSessionActive) {
+      redirect(response, returnTo);
+      return;
+    }
+    const loginState = await options.sessions.beginBrowserLogin(returnTo);
+    response.setHeader(
+      "Set-Cookie",
+      serializeCookie(LOGIN_STATE_COOKIE, loginState.state, {
+        maxAgeSeconds: 600,
+        secure: options.config.cookieSecure,
+        httpOnly: true,
+        sameSite: "Lax",
+      }),
+    );
+    sendHtml(response, 200, renderLogin(returnTo, loginState.state));
+    return;
+  }
+  if (method === "POST" && url.pathname === "/login") {
+    if (!isSameOriginRequest(request, options.config.publicBaseUrl.origin)) {
+      throw new AppError("ACCESS_DENIED", "跨站登录请求已拒绝。");
+    }
+    const form = await readForm(request);
+    const cookies = parseCookies(request.headers.cookie);
+    const state = form.get("state") ?? cookies[LOGIN_STATE_COOKIE] ?? "";
+    let returnTo = safeReturnTo(
+      form.get("returnTo"),
+      options.config.publicBaseUrl.origin,
+    );
+    try {
+      const storedReturnTo = await options.sessions.completeBrowserLogin(state);
+      if (storedReturnTo) {
+        returnTo = safeReturnTo(storedReturnTo, options.config.publicBaseUrl.origin);
+      }
+    } catch {
+      const loginState = await options.sessions.beginBrowserLogin(returnTo);
+      response.setHeader(
+        "Set-Cookie",
+        serializeCookie(LOGIN_STATE_COOKIE, loginState.state, {
+          maxAgeSeconds: 600,
+          secure: options.config.cookieSecure,
+          httpOnly: true,
+          sameSite: "Lax",
+        }),
+      );
+      sendHtml(
+        response,
+        401,
+        renderLogin(returnTo, loginState.state, "登录请求已过期，请重新提交。"),
+      );
+      return;
+    }
+    const username = form.get("username")?.trim() ?? "";
+    const password = form.get("password") ?? "";
+    if (!username || !password) {
+      const loginState = await options.sessions.beginBrowserLogin(returnTo);
+      response.setHeader(
+        "Set-Cookie",
+        serializeCookie(LOGIN_STATE_COOKIE, loginState.state, {
+          maxAgeSeconds: 600,
+          secure: options.config.cookieSecure,
+          httpOnly: true,
+          sameSite: "Lax",
+        }),
+      );
+      sendHtml(response, 400, renderLogin(returnTo, loginState.state, "请输入学号和密码。"));
+      return;
+    }
+    try {
+      const login = await options.sessions.loginBrowser(username, password);
+      const cookie = options.portalCookie.encode(
+        login.user.id,
+        options.config.portalSessionTtlSeconds,
+      );
+      response.setHeader("Set-Cookie", [
+        serializeCookie(PORTAL_COOKIE, cookie, {
+          maxAgeSeconds: options.config.portalSessionTtlSeconds,
+          secure: options.config.cookieSecure,
+          httpOnly: true,
+          sameSite: "Lax",
+        }),
+        clearCookie(LOGIN_STATE_COOKIE, options.config.cookieSecure),
+      ]);
+      redirect(response, returnTo);
+    } catch (error) {
+      const appError = asAppError(error);
+      const loginState = await options.sessions.beginBrowserLogin(returnTo);
+      response.setHeader(
+        "Set-Cookie",
+        serializeCookie(LOGIN_STATE_COOKIE, loginState.state, {
+          maxAgeSeconds: 600,
+          secure: options.config.cookieSecure,
+          httpOnly: true,
+          sameSite: "Lax",
+        }),
+      );
+      sendHtml(
+        response,
+        appError.status === 500 ? 500 : 401,
+        renderLogin(
+          returnTo,
+          loginState.state,
+          appError.expose ? appError.message : "登录失败。",
+        ),
+      );
+    }
+    return;
+  }
+  if (method === "POST" && url.pathname === "/logout") {
+    if (!isSameOriginRequest(request, options.config.publicBaseUrl.origin)) {
+      throw new AppError("ACCESS_DENIED", "跨站退出请求已拒绝。");
+    }
+    const current = await currentBrowser(options, request);
+    if (current) await options.sessions.logout(current.page.user.id);
+    redirect(response, "/", 303, {
+      "Set-Cookie": clearCookie(PORTAL_COOKIE, options.config.cookieSecure),
+    });
+    return;
+  }
+
+  if (method === "GET" && url.pathname === "/dashboard") {
+    const current = await currentBrowser(options, request);
+    if (!current) {
+      redirect(response, `/login?returnTo=${encodeURIComponent("/dashboard")}`);
+      return;
+    }
+    const [installations, agents, clients] = await Promise.all([
+      options.sessions.listInstallations(current.page.user.id),
+      options.sessions.listAgents(current.page.user.id),
+      options.oauth.listClientsForUser(current.page.user.id),
+    ]);
+    sendHtml(
+      response,
+      200,
+      renderDashboard({
+        user: current.page,
+        installations,
+        agents,
+        clients,
+      }),
+    );
+    return;
+  }
+
+  const appMatch = /^\/apps\/([^/]+)$/.exec(url.pathname);
+  if (appMatch?.[1]) {
+    const slug = decodePathSegment(appMatch[1]);
+    const current = await currentBrowser(options, request);
+    if (!current) {
+      redirect(
+        response,
+        `/login?returnTo=${encodeURIComponent(`${url.pathname}${url.search}`)}`,
+      );
+      return;
+    }
+    const mcp = await options.sessions.getManagedMcpBySlug(slug);
+    if (!mcp || mcp.status !== "published") {
+      sendHtml(response, 404, errorPage(404, "MCP 不存在。"));
+      return;
+    }
+    if (method === "GET") {
+      const [installations, agents, clients] = await Promise.all([
+        options.sessions.listInstallations(current.page.user.id),
+        options.sessions.listAgents(current.page.user.id),
+        options.oauth.listClientsForUser(current.page.user.id),
+      ]);
+      const ok = url.searchParams.get("ok");
+      const message =
+        ok === "installed"
+          ? "安装已更新。"
+          : ok === "uninstalled"
+            ? "安装已撤销。"
+            : undefined;
+      sendHtml(
+        response,
+        200,
+        renderApp({
+          user: current.page,
+          mcp,
+          agents,
+          clients,
+          installations,
+          message,
+        }),
+      );
+      return;
+    }
+    if (method === "POST") {
+      if (!isSameOriginRequest(request, options.config.publicBaseUrl.origin)) {
+        throw new AppError("ACCESS_DENIED", "跨站安装请求已拒绝。");
+      }
+      if (!current.page.njuSessionActive) {
+        redirect(
+          response,
+          `/login?returnTo=${encodeURIComponent(`${url.pathname}${url.search}`)}`,
+        );
+        return;
+      }
+      const form = await readForm(request);
+      const action = form.get("action");
+      try {
+        if (action === "install") {
+          await options.sessions.installManagedMcp({
+            userId: current.page.user.id,
+            principal: parsePrincipal(form.get("principal")),
+            slug,
+            scopes: form.getAll("scope"),
+          });
+          redirect(response, `/apps/${encodeURIComponent(slug)}?ok=installed`);
+          return;
+        }
+        if (action === "uninstall") {
+          const kind = form.get("principalKind");
+          const id = form.get("principalId");
+          if (kind !== "agent" && kind !== "oauth_client") {
+            throw new AppError("INVALID_INPUT", "principal 格式不正确。");
+          }
+          await options.sessions.uninstallManagedMcp({
+            userId: current.page.user.id,
+            principal: { kind, id: id ?? "" },
+            slug,
+          });
+          redirect(response, `/apps/${encodeURIComponent(slug)}?ok=uninstalled`);
+          return;
+        }
+        throw new AppError("INVALID_INPUT", "未知操作。");
+      } catch (error) {
+        const appError = asAppError(error);
+        const [installations, agents, clients] = await Promise.all([
+          options.sessions.listInstallations(current.page.user.id),
+          options.sessions.listAgents(current.page.user.id),
+          options.oauth.listClientsForUser(current.page.user.id),
+        ]);
+        sendHtml(
+          response,
+          appError.status,
+          renderApp({
+            user: current.page,
+            mcp,
+            agents,
+            clients,
+            installations,
+            message: appError.expose ? appError.message : "操作失败。",
+          }),
+        );
+      }
+      return;
+    }
+  }
+
+  if (url.pathname === "/oauth/authorize" && (method === "GET" || method === "POST")) {
+    await handleAuthorize(options, request, response, state, url, method);
+    return;
+  }
+  if (method === "POST" && url.pathname === "/oauth/token") {
+    await handleToken(options, request, response);
+    return;
+  }
+  if (method === "POST" && url.pathname === "/oauth/register") {
+    await handleRegister(options, request, response);
+    return;
+  }
+
+  if (url.pathname === "/mcp" && (method === "POST" || method === "GET" || method === "DELETE")) {
+    await handleSelfMcp(options, request, response, state, url, method);
+    return;
+  }
+  if (url.pathname.startsWith("/mcp/") && ["POST", "GET", "DELETE"].includes(method)) {
+    const slug = url.pathname.slice("/mcp/".length);
+    if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(slug)) {
+      throw new AppError("NOT_FOUND", "MCP 不存在。");
+    }
+    await handleManagedMcp(options, request, response, state, url, slug);
+    return;
+  }
+
+  if (method === "GET" && url.pathname === "/nju/v1/resources") {
+    const token = bearerToken(request);
+    if (!token) throw new AppError("AUTH_REQUIRED", "缺少 data token。");
+    const body = await options.data.discover(token);
+    sendJson(response, 200, body, { "Cache-Control": "private, no-store" });
+    return;
+  }
+  const resourceMatch = /^\/nju\/v1\/resources\/([^/]+)\/([^/]+)$/.exec(url.pathname);
+  if (method === "GET" && resourceMatch?.[1] && resourceMatch[2]) {
+    const token = bearerToken(request);
+    if (!token) throw new AppError("AUTH_REQUIRED", "缺少 data token。");
+    const params = Object.create(null) as Record<string, string>;
+    for (const [key, value] of url.searchParams) {
+      if (Object.hasOwn(params, key)) {
+        throw new AppError("INVALID_PARAMS", "参数不能重复。");
+      }
+      params[key] = value;
+    }
+    const envelope = await options.data.read({
+      token,
+      namespace: decodePathSegment(resourceMatch[1]),
+      resource: decodePathSegment(resourceMatch[2]),
+      params,
+      requestId: state.requestId,
+    });
+    sendJson(response, 200, envelope, { "Cache-Control": "private, no-store" });
+    return;
+  }
+
+  throw new AppError("NOT_FOUND", "页面不存在。");
+}
+
+async function handleAuthorize(
+  options: ServerOptions,
+  request: IncomingMessage,
+  response: ServerResponse,
+  state: RequestState,
+  url: URL,
+  method: string,
+): Promise<void> {
+  let values: {
+    client_id?: string | null;
+    redirect_uri?: string | null;
+    response_type?: string | null;
+    scope?: string | null;
+    state?: string | null;
+    code_challenge?: string | null;
+    code_challenge_method?: string | null;
+  };
+  if (method === "GET") {
+    values = {
+      client_id: url.searchParams.get("client_id"),
+      redirect_uri: url.searchParams.get("redirect_uri"),
+      response_type: url.searchParams.get("response_type"),
+      scope: url.searchParams.get("scope"),
+      state: url.searchParams.get("state"),
+      code_challenge: url.searchParams.get("code_challenge"),
+      code_challenge_method: url.searchParams.get("code_challenge_method"),
+    };
+  } else {
+    if (!isSameOriginRequest(request, options.config.publicBaseUrl.origin)) {
+      throw new AppError("ACCESS_DENIED", "跨站授权请求已拒绝。");
+    }
+    const form = await readForm(request);
+    values = {
+      client_id: form.get("client_id"),
+      redirect_uri: form.get("redirect_uri"),
+      response_type: form.get("response_type"),
+      scope: form.get("scope"),
+      state: form.get("state"),
+      code_challenge: form.get("code_challenge"),
+      code_challenge_method: form.get("code_challenge_method"),
+    };
+    (values as Record<string, unknown>).decision = form.get("decision");
+    (values as Record<string, unknown>).grantedScopes = form.getAll("scope");
+  }
+  const authorize = authorizeRequestFromValues(values);
+  const client = await options.oauth.validateAuthorizeRequest(authorize);
+  const current = await currentBrowser(options, request);
+  if (!current) {
+    if (method === "GET") {
+      redirect(
+        response,
+        `/login?returnTo=${encodeURIComponent(`${url.pathname}${url.search}`)}`,
+      );
+      return;
+    }
+    sendHtml(response, 401, errorPage(401, "登录已过期，请重新登录后授权。"));
+    return;
+  }
+  if (!current.page.njuSessionActive) {
+    if (method === "GET") {
+      redirect(
+        response,
+        `/login?returnTo=${encodeURIComponent(`${url.pathname}${url.search}`)}`,
+      );
+      return;
+    }
+    sendHtml(response, 401, errorPage(401, "南京大学会话已失效，请重新登录。"));
+    return;
+  }
+  if (method === "GET") {
+    let scopes: string[];
+    try {
+      scopes = parseScopes(authorize.scope);
+    } catch {
+      throw new AppError("INVALID_REQUEST", "scope 格式不正确。");
+    }
+    sendHtml(
+      response,
+      200,
+      renderConsent({
+        user: current.page,
+        client,
+        scopes,
+        params: {
+          client_id: authorize.clientId,
+          redirect_uri: authorize.redirectUri,
+          response_type: authorize.responseType,
+          ...(authorize.state ? { state: authorize.state } : {}),
+          code_challenge: authorize.codeChallenge,
+          code_challenge_method: authorize.codeChallengeMethod,
+        },
+      }),
+    );
+    return;
+  }
+
+  const decision = (values as Record<string, unknown>).decision;
+  if (decision === "deny") {
+    const target = new URL(authorize.redirectUri);
+    target.searchParams.set("error", "access_denied");
+    if (authorize.state) target.searchParams.set("state", authorize.state);
+    redirect(response, target.toString());
+    return;
+  }
+  const granted = ((values as Record<string, unknown>).grantedScopes as string[]).join(" ");
+  const result = await options.oauth.authorize({
+    ...authorize,
+    userId: current.page.user.id,
+    grantedScope: granted,
+  });
+  void state;
+  redirect(response, result.redirectUrl);
+}
+
+async function handleToken(
+  options: ServerOptions,
+  request: IncomingMessage,
+  response: ServerResponse,
+): Promise<void> {
+  try {
+    const form = await readForm(request);
+    const grantType = form.get("grant_type");
+    const authorizationHeader = headerValue(request, "authorization");
+    const clientId =
+      form.get("client_id") || basicClientId(authorizationHeader) || "";
+    if (!clientId) {
+      throw new AppError("INVALID_CLIENT", "缺少 client_id。");
+    }
+    if (grantType === "authorization_code") {
+      const token = await options.oauth.exchangeCode({
+        clientId,
+        clientSecret: form.get("client_secret"),
+        authorizationHeader,
+        code: form.get("code") ?? "",
+        redirectUri: form.get("redirect_uri") ?? "",
+        codeVerifier: form.get("code_verifier") ?? "",
+      });
+      sendJson(response, 200, token, {
+        ...oauthCors(),
+        "Cache-Control": "no-store",
+        Pragma: "no-cache",
+      });
+      return;
+    }
+    if (grantType === "refresh_token") {
+      const token = await options.oauth.refresh({
+        clientId,
+        clientSecret: form.get("client_secret"),
+        authorizationHeader,
+        refreshToken: form.get("refresh_token") ?? "",
+        ...(form.get("scope") ? { scope: form.get("scope")! } : {}),
+      });
+      sendJson(response, 200, token, {
+        ...oauthCors(),
+        "Cache-Control": "no-store",
+        Pragma: "no-cache",
+      });
+      return;
+    }
+    throw new AppError("INVALID_REQUEST", "不支持的 grant_type。");
+  } catch (error) {
+    const failure = oauthError(error);
+    sendJson(response, failure.status, failure.body, oauthCors());
+  }
+}
+
+async function handleRegister(
+  options: ServerOptions,
+  request: IncomingMessage,
+  response: ServerResponse,
+): Promise<void> {
+  try {
+    const body = await readJson<Record<string, unknown>>(request);
+    if (
+      typeof body.client_name !== "string" ||
+      !Array.isArray(body.redirect_uris) ||
+      !body.redirect_uris.every((value) => typeof value === "string")
+    ) {
+      throw new AppError("INVALID_INPUT", "client_name 或 redirect_uris 格式不正确。");
+    }
+    const method = body.token_endpoint_auth_method;
+    if (
+      method !== undefined &&
+      method !== "none" &&
+      method !== "client_secret_basic" &&
+      method !== "client_secret_post"
+    ) {
+      throw new AppError("INVALID_INPUT", "token_endpoint_auth_method 不支持。");
+    }
+    const grantTypes = body.grant_types;
+    if (
+      grantTypes !== undefined &&
+      (!Array.isArray(grantTypes) || !grantTypes.every((value) => typeof value === "string"))
+    ) {
+      throw new AppError("INVALID_INPUT", "grant_types 格式不正确。");
+    }
+    const registered = await options.oauth.registerClient({
+      clientName: body.client_name,
+      redirectUris: body.redirect_uris as string[],
+      ...(method ? { tokenEndpointAuthMethod: method } : {}),
+      ...(grantTypes ? { grantTypes: grantTypes as string[] } : {}),
+    });
+    sendJson(
+      response,
+      201,
+      {
+        client_id: registered.client.clientId,
+        ...(registered.clientSecret ? { client_secret: registered.clientSecret } : {}),
+        client_id_issued_at: Math.floor(registered.issuedAt.getTime() / 1000),
+        client_secret_expires_at: 0,
+        client_name: registered.client.clientName,
+        redirect_uris: registered.client.redirectUris,
+        grant_types: registered.client.grantTypes,
+        token_endpoint_auth_method: registered.client.tokenEndpointAuthMethod,
+      },
+      oauthCors(),
+    );
+  } catch (error) {
+    const failure = oauthError(error);
+    sendJson(response, failure.status, failure.body, oauthCors());
+  }
+}
+
+async function resolveMcpAuth(
+  options: ServerOptions,
+  request: IncomingMessage,
+): Promise<McpAuthState> {
+  const token = bearerToken(request);
+  if (token) {
+    const principal = await options.oauth.validateAccessToken(token);
+    const auth = await options.sessions.oauthContext(
+      principal.userId,
+      principal.clientId,
+      principal.scopes,
+    );
+    return {
+      auth,
+      agentSessionId: null,
+      sessionToken: null,
+      viaBearer: true,
+    };
+  }
+  const sessionToken = headerValue(request, "mcp-session-id");
+  if (sessionToken) {
+    const resolved = await options.sessions.resolveAgentSession(sessionToken);
+    return {
+      auth: resolved.context,
+      agentSessionId: resolved.sessionId,
+      sessionToken,
+      viaBearer: false,
+    };
+  }
+  return { auth: null, agentSessionId: null, sessionToken: null, viaBearer: false };
+}
+
+function mcpHeaders(sessionToken: string | null): Record<string, string> {
+  return sessionToken ? { "Mcp-Session-Id": sessionToken } : {};
+}
+
+function sendMcpError(
+  response: ServerResponse,
+  id: unknown,
+  code: number,
+  message: string,
+  sessionToken: string | null,
+): void {
+  sendJson(
+    response,
+    200,
+    { jsonrpc: "2.0", id: id ?? null, error: { code, message } },
+    mcpHeaders(sessionToken),
+  );
+}
+
+async function handleSelfMcp(
+  options: ServerOptions,
+  request: IncomingMessage,
+  response: ServerResponse,
+  state: RequestState,
+  url: URL,
+  method: string,
+): Promise<void> {
+  if (method === "GET") {
+    sendJson(response, 405, { error: "method_not_allowed" }, { Allow: "POST, DELETE" });
+    return;
+  }
+  let initial: McpAuthState;
+  try {
+    initial = await resolveMcpAuth(options, request);
+  } catch (error) {
+    const appError = asAppError(error);
+    sendMcpError(response, null, -32001, appError.message, null);
+    return;
+  }
+  if (method === "DELETE") {
+    if (initial.agentSessionId) await options.sessions.revokeAgentSession(initial.agentSessionId);
+    response.writeHead(204, mcpHeaders(initial.sessionToken));
+    response.end();
+    return;
+  }
+
+  let message: Record<string, unknown>;
+  try {
+    message = await readJson<Record<string, unknown>>(request);
+  } catch {
+    sendMcpError(response, null, -32700, "JSON 解析失败。", initial.sessionToken);
+    return;
+  }
+  if (!message || typeof message !== "object" || Array.isArray(message)) {
+    sendMcpError(response, null, -32600, "无效的 JSON-RPC 请求。", initial.sessionToken);
+    return;
+  }
+  const id = message.id ?? null;
+  const methodName = message.method;
+  if (typeof methodName !== "string") {
+    sendMcpError(response, id, -32600, "缺少 method。", initial.sessionToken);
+    return;
+  }
+  const isNotification = !Object.hasOwn(message, "id");
+
+  let sessionToken = initial.sessionToken;
+  let agentSessionId = initial.agentSessionId;
+  let auth = initial.auth;
+
+  if (methodName === "initialize") {
+    if (!initial.viaBearer && !sessionToken) {
+      if (url.searchParams.get("session") !== "1") {
+        sendMcpError(response, id, -32001, "需要 OAuth token 或 ?session=1。", null);
+        return;
+      }
+      const params = (message.params ?? {}) as Record<string, unknown>;
+      const clientInfo = (params.clientInfo ?? {}) as Record<string, unknown>;
+      const clientName =
+        typeof clientInfo.name === "string" && clientInfo.name.length <= 100
+          ? clientInfo.name
+          : "unknown-agent";
+      const created = await options.sessions.createEmptyAgentSession(clientName);
+      sessionToken = created.token;
+      agentSessionId = created.sessionId;
+      auth = null;
+    }
+    const params = (message.params ?? {}) as Record<string, unknown>;
+    const protocolVersion =
+      typeof params.protocolVersion === "string"
+        ? params.protocolVersion
+        : "2025-06-18";
+    sendJson(
+      response,
+      200,
+      {
+        jsonrpc: "2.0",
+        id,
+        result: {
+          protocolVersion,
+          capabilities: { tools: { listChanged: false } },
+          serverInfo: { name: "nova-mcp", version: "0.1.0" },
+        },
+      },
+      mcpHeaders(sessionToken),
+    );
+    return;
+  }
+
+  if (isNotification) {
+    response.writeHead(202, mcpHeaders(sessionToken));
+    response.end();
+    return;
+  }
+  if (!auth && !agentSessionId) {
+    sendMcpError(response, id, -32001, "需要身份凭据。", sessionToken);
+    return;
+  }
+
+  if (methodName === "ping") {
+    sendJson(response, 200, { jsonrpc: "2.0", id, result: {} }, mcpHeaders(sessionToken));
+    return;
+  }
+  if (methodName === "tools/list") {
+    sendJson(
+      response,
+      200,
+      { jsonrpc: "2.0", id, result: { tools: options.tools.list() } },
+      mcpHeaders(sessionToken),
+    );
+    return;
+  }
+  if (methodName === "tools/call") {
+    const params = (message.params ?? {}) as Record<string, unknown>;
+    const name = params.name;
+    if (typeof name !== "string") {
+      sendMcpError(response, id, -32602, "缺少工具名。", sessionToken);
+      return;
+    }
+    const args =
+      params.arguments && typeof params.arguments === "object" && !Array.isArray(params.arguments)
+        ? (params.arguments as Record<string, unknown>)
+        : {};
+    const toolContext: McpToolContext = {
+      auth,
+      agentSessionId,
+    };
+    try {
+      const result = await options.tools.call(name, args, toolContext);
+      sendJson(
+        response,
+        200,
+        { jsonrpc: "2.0", id, result },
+        mcpHeaders(sessionToken),
+      );
+    } catch (error) {
+      if (error instanceof AppError && error.code === "INVALID_INPUT" && name.startsWith("unknown")) {
+        sendMcpError(response, id, -32602, error.message, sessionToken);
+        return;
+      }
+      sendJson(
+        response,
+        200,
+        { jsonrpc: "2.0", id, result: toolError(error) },
+        mcpHeaders(sessionToken),
+      );
+    }
+    return;
+  }
+
+  sendMcpError(response, id, -32601, "不支持的方法。", sessionToken);
+  void state;
+}
+
+async function handleManagedMcp(
+  options: ServerOptions,
+  request: IncomingMessage,
+  response: ServerResponse,
+  state: RequestState,
+  url: URL,
+  slug: string,
+): Promise<void> {
+  const clientSessionToken = headerValue(request, "mcp-session-id");
+  const initial = await resolveMcpAuth(options, request);
+  if (!initial.auth) {
+    if (!response.headersSent) {
+      response.setHeader(
+        "WWW-Authenticate",
+        `Bearer resource_metadata="${options.config.publicBaseUrl.origin}/.well-known/oauth-protected-resource"`,
+      );
+    }
+    throw new AppError("AUTH_REQUIRED", "需要 OAuth token 或已登录的 Agent 会话。");
+  }
+  try {
+    await options.proxy.handle(request, response, {
+      slug,
+      auth: initial.auth,
+      clientSessionToken,
+      requestId: state.requestId,
+    });
+  } catch (error) {
+    if (statusForError(error) === 401 && !response.headersSent) {
+      response.setHeader(
+        "WWW-Authenticate",
+        `Bearer resource_metadata="${options.config.publicBaseUrl.origin}/.well-known/oauth-protected-resource"`,
+      );
+    }
+    throw error;
+  }
+  void url;
+}
+
+function isOAuthPath(pathname: string): boolean {
+  return (
+    pathname === "/oauth/token" ||
+    pathname === "/oauth/register" ||
+    pathname.startsWith("/.well-known/oauth-")
+  );
+}
+
+async function currentBrowser(
+  options: ServerOptions,
+  request: IncomingMessage,
+): Promise<{ page: PageUser } | null> {
+  const cookies = parseCookies(request.headers.cookie);
+  const portal = options.portalCookie.decode(cookies[PORTAL_COOKIE]);
+  if (!portal) return null;
+  const user = await options.sessions.getUser(portal.userId);
+  if (!user) return null;
+  const active = await options.sessions.hasActiveSession(user.id);
+  return { page: { user, njuSessionActive: active } };
+}
+
+function handleRouteError(
+  options: ServerOptions,
+  request: IncomingMessage,
+  response: ServerResponse,
+  state: RequestState,
+  error: unknown,
+): void {
+  if (response.headersSent) {
+    response.destroy();
+    return;
+  }
+  const appError = asAppError(error);
+  options.logger.error("request failed", {
+    requestId: state.requestId,
+    method: request.method,
+    path: request.url?.split("?")[0],
+    error,
+  });
+  const url = new URL(request.url ?? "/", options.config.publicBaseUrl);
+  if (isOAuthPath(url.pathname)) {
+    const failure = oauthError(error);
+    sendJson(response, failure.status, failure.body, oauthCors());
+    return;
+  }
+  const isApiPath =
+    url.pathname.startsWith("/mcp") || url.pathname.startsWith("/nju/");
+  if (
+    !isApiPath &&
+    wantsHtml(request) &&
+    (request.method === "GET" || request.method === "POST")
+  ) {
+    sendHtml(
+      response,
+      appError.status,
+      errorPage(appError.status, appError.expose ? appError.message : "服务器内部错误。"),
+    );
+    return;
+  }
+  sendError(response, error, state.requestId);
+}

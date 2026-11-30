@@ -1,7 +1,7 @@
 ---
 date: 2026-11-30
-status: target
-planned_code:
+status: current
+code:
   - src/core/api.ts
   - src/persistence/api.ts
   - src/auth/api.ts
@@ -17,13 +17,13 @@ planned_code:
 
 ## 是什么
 
-Nova 的目标是南京大学统一身份认证的 MCP 网关：把 CAS 登录、会话保活、OAuth 2.1、
+Nova 是南京大学统一身份认证的 MCP 网关：把 CAS 登录、会话保活、OAuth 2.1、
 Agent 会话和受管 MCP 代理封装成一个可部署服务，并让第三方 MCP 在不接触密码、
 CASTGC 和门户 Cookie 的前提下，按用户授权访问南大身份与数据。
 
-本文件描述目标结构，不描述上一版实现。目标按四个面组织：
+本文件描述当前实现的结构。实现按四个面组织：
 
-| 面 | 目标职责 |
+| 面 | 职责 |
 | --- | --- |
 | 身份面 | CAS 登录、NJU 会话、Agent 会话、OAuth 2.1、身份断言 |
 | 受管 MCP 面 | 注册、安装、按 principal 隔离、`/mcp/<slug>` 代理 |
@@ -41,7 +41,7 @@ CASTGC 和门户 Cookie 的前提下，按用户授权访问南大身份与数�
 
 ## 边界与依赖
 
-目标依赖边（源模块 → 允许 import 的模块）：
+依赖边（源模块 → 允许 import 的模块）：
 
 ```text
 index.ts    → 全部模块（只装配，不写业务）
@@ -55,7 +55,7 @@ persistence → core
 core        → 无
 ```
 
-| 模块 | 目标目录 | 公开入口 | 负责 |
+| 模块 | 目录 | 公开入口 | 负责 |
 | --- | --- | --- | --- |
 | core | `src/core/` | `api.ts` | 领域词汇、配置、错误、日志、令牌、HTTP、密码学 |
 | persistence | `src/persistence/` | `api.ts` | PostgreSQL、SQL、迁移、事务、端口 |
@@ -110,7 +110,8 @@ Host ── /mcp/<slug> ──► 安装/会话/属性检查 ──► 短期身
 - **契约注入打断环。** `auth` 和 `oauth` 互不 import：`OAuthGrantAdmin` 和
   `SessionLookup` 定义在 `core/contracts.ts`，由组合根注入。数据面通过
   `NjuSessionAccess` 获取用户会话，不 import CAS 内部。
-- **持久化分层。** 执行器/ builder、语句工厂、事务编排分开；应用模块只拿聚合端口。
+- **持久化封装。** SQL、迁移和事务都留在 `persistence`；应用模块只拿 `Store`
+  聚合端口。
 - **身份只来自凭据。** 不从工具参数、User-Agent、client name 推断人。
 - **受管 MCP 是身份代理，不是数据通道。** 上游拿到的是短期断言；数据另走数据面。
 - **数据面是拉取，不是推送。** 课表等数据动态变化，按需取数比安装时快照可靠。
@@ -134,7 +135,6 @@ Host ── /mcp/<slug> ──► 安装/会话/属性检查 ──► 短期身
 
 ## 非目标
 
-- 不在本分支实现代码；实现位置只作为 `planned_code` 提示。
 - 不在核心维护全局数据本体或通用查询语言。
 - 不向下游转发 CASTGC、门户 Cookie 或原始 token。
 - 不让 `data` 变成万能模块；数据源差异留在 adapter。
