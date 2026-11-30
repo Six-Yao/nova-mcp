@@ -605,17 +605,20 @@ async function handleAuthorize(
       throw new AppError("ACCESS_DENIED", "跨站授权请求已拒绝。");
     }
     const form = await readForm(request);
+    const grantedScopes = form.getAll("scope");
     values = {
       client_id: form.get("client_id"),
       redirect_uri: form.get("redirect_uri"),
       response_type: form.get("response_type"),
-      scope: form.get("scope"),
+      // The consent page keeps the original request in `requested_scope`;
+      // `scope` checkboxes are the user's granted subset.
+      scope: form.get("requested_scope") ?? grantedScopes.join(" "),
       state: form.get("state"),
       code_challenge: form.get("code_challenge"),
       code_challenge_method: form.get("code_challenge_method"),
     };
     (values as Record<string, unknown>).decision = form.get("decision");
-    (values as Record<string, unknown>).grantedScopes = form.getAll("scope");
+    (values as Record<string, unknown>).grantedScopes = grantedScopes;
   }
   const authorize = authorizeRequestFromValues(values);
   const client = await options.oauth.validateAuthorizeRequest(authorize);

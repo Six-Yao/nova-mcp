@@ -264,13 +264,15 @@ export function renderConsent(input: {
   params: Record<string, string>;
   error?: string;
 }): string {
-  const hidden = Object.entries(input.params)
-    .filter(([key]) => key !== "scope")
-    .map(
-      ([key, value]) =>
-        `<input type="hidden" name="${escapeHtml(key)}" value="${escapeHtml(value)}">`,
-    )
-    .join("");
+  const hidden = [
+    ...Object.entries(input.params)
+      .filter(([key]) => key !== "scope")
+      .map(
+        ([key, value]) =>
+          `<input type="hidden" name="${escapeHtml(key)}" value="${escapeHtml(value)}">`,
+      ),
+    `<input type="hidden" name="requested_scope" value="${escapeHtml(input.scopes.join(" "))}">`,
+  ].join("");
   const checks =
     input.scopes.length === 0
       ? `<p class="muted">此请求不申请数据 scope。</p>`

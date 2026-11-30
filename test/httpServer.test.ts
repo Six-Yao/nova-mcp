@@ -13,7 +13,7 @@ import type { OAuthService } from "../src/oauth/api.js";
 import type { DataPlane } from "../src/data/api.js";
 import type { McpTools, ManagedMcpProxy } from "../src/mcp/api.js";
 import { FakeResponse, fakeIncoming, finish } from "./fakeHttp.js";
-import { installation } from "./helpers.js";
+import { installation, user } from "./helpers.js";
 
 const clock = { now: () => new Date("2026-01-01T00:00:00Z") };
 
@@ -183,4 +183,80 @@ test("malformed portal cookies do not break public requests", async () => {
     { cookie: "nova_portal=%E0%A4%A" },
   );
   assert.equal(response.statusCode, 303);
+});
+
+test("OAuth consent accepts multiple requested scopes", async () => {
+  let granted: string | undefined;
+  const oauthClient = {
+    clientId: "client-1",
+    clientSecretHash: null,
+    clientName: "Test Client",
+    redirectUris: ["https://client.example/callback"],
+    grantTypes: ["authorization_code"],
+    tokenEndpointAuthMethod: "none" as const,
+    createdAt: clock.now(),
+    updatedAt: clock.now(),
+  };
+  const server = serverUnderTest({
+    sessions: {
+      getUser: async () => user,
+      hasActiveSession: async () => true,
+    },
+    oauth: {
+      validateAuthorizeRequest: async () => oauthClient,
+      authorize: async (input) => {
+        granted = input.grantedScope;
+        return {
+          redirectUrl:
+            "https://client.example/callback?code=nova_ac_test&state=state-1",
+        };
+      },
+    },
+  });
+  const cfg = config();
+  const cookie = `nova_portal=${new PortalCookieCodec(
+    cfg.keyRing.cookieHmac,
+    clock,
+  ).encode(user.id, 3600)}`;
+  const authorize = new URLSearchParams({
+    client_id: "client-1",
+    redirect_uri: "https://client.example/callback",
+    response_type: "code",
+    scope: "nju-academic:read nju-library:read",
+    state: "state-1",
+    code_challenge: "a".repeat(43),
+    code_challenge_method: "S256",
+  });
+
+  const consent = await request(
+    server,
+    "GET",
+    `/oauth/authorize?${authorize}`,
+    { cookie },
+  );
+  assert.equal(consent.statusCode, 200);
+  assert.match(
+    consent.body(),
+    /name="requested_scope" value="nju-academic:read nju-library:read"/,
+  );
+
+  const form = new URLSearchParams(authorize);
+  form.set("requested_scope", authorize.get("scope") ?? "");
+  form.delete("scope");
+  form.set("decision", "allow");
+  form.append("scope", "nju-academic:read");
+  form.append("scope", "nju-library:read");
+  const approved = await request(
+    server,
+    "POST",
+    "/oauth/authorize",
+    {
+      cookie,
+      origin: "https://nova.example",
+      "content-type": "application/x-www-form-urlencoded",
+    },
+    form.toString(),
+  );
+  assert.equal(approved.statusCode, 303);
+  assert.equal(granted, "nju-academic:read nju-library:read");
 });
