@@ -5,6 +5,10 @@ import {
   type Logger,
 } from "../core/api.js";
 import type { SessionService } from "../auth/api.js";
+import {
+  HttpManagedMcpToolInvoker,
+  type ManagedMcpToolInvoker,
+} from "./invoker.js";
 
 export interface McpToolContext {
   auth: AuthContext | null;
@@ -18,9 +22,18 @@ export interface McpToolDefinition {
 }
 
 export interface McpToolResult {
-  content: Array<{ type: "text"; text: string }>;
+  content: Array<{ type: string; [key: string]: unknown }>;
   structuredContent?: Record<string, unknown>;
   isError?: boolean;
+}
+
+export interface OAuthScopeLookup {
+  authorizedScopes(userId: string, clientId: string): Promise<string[]>;
+}
+
+export interface McpToolsOptions {
+  oauthScopes?: OAuthScopeLookup;
+  createInvoker?: (auth: AuthContext) => ManagedMcpToolInvoker;
 }
 
 const TOOLS: McpToolDefinition[] = [
@@ -63,6 +76,79 @@ const TOOLS: McpToolDefinition[] = [
       additionalProperties: false,
     },
   },
+  {
+    name: "nova_list_mcps",
+    description:
+      "列出当前用户可用的受管 MCP，以及当前 principal 是否已安装。",
+    inputSchema: {
+      type: "object",
+      properties: {
+        installedOnly: {
+          type: "boolean",
+          description: "只返回当前 principal 已安装的 MCP。",
+        },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "nova_install_mcp",
+    description:
+      "为当前 Agent 或 OAuth 客户端安装受管 MCP，并授予允许范围内的数据能力。",
+    inputSchema: {
+      type: "object",
+      properties: {
+        slug: { type: "string", description: "受管 MCP 的稳定标识。" },
+      },
+      required: ["slug"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "nova_uninstall_mcp",
+    description:
+      "为当前 Agent 或 OAuth 客户端卸载受管 MCP，并撤销对应代理会话。",
+    inputSchema: {
+      type: "object",
+      properties: {
+        slug: { type: "string", description: "受管 MCP 的稳定标识。" },
+      },
+      required: ["slug"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "nova_list_mcp_tools",
+    description:
+      "读取一个已安装受管 MCP 的工具列表和输入 schema。",
+    inputSchema: {
+      type: "object",
+      properties: {
+        slug: { type: "string", description: "受管 MCP 的稳定标识。" },
+      },
+      required: ["slug"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "nova_call_mcp_tool",
+    description:
+      "在当前安装和授权范围内调用受管 MCP 的工具，并透传工具结果。",
+    inputSchema: {
+      type: "object",
+      properties: {
+        slug: { type: "string", description: "受管 MCP 的稳定标识。" },
+        tool: { type: "string", description: "子 MCP 的工具名。" },
+        arguments: {
+          type: "object",
+          description: "子 MCP 工具参数。",
+          additionalProperties: true,
+        },
+      },
+      required: ["slug", "tool"],
+      additionalProperties: false,
+    },
+  },
 ];
 
 function textResult(value: unknown): McpToolResult {
@@ -91,10 +177,36 @@ function stringArg(args: Record<string, unknown>, name: string, max = 4096): str
   return value;
 }
 
+function booleanArg(
+  args: Record<string, unknown>,
+  name: string,
+  fallback: boolean,
+): boolean {
+  const value = args[name];
+  if (value === undefined) return fallback;
+  if (typeof value !== "boolean") {
+    throw new AppError("INVALID_INPUT", `${name} 必须是布尔值。`);
+  }
+  return value;
+}
+
+function objectArg(
+  args: Record<string, unknown>,
+  name: string,
+): Record<string, unknown> {
+  const value = args[name];
+  if (value === undefined) return {};
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw new AppError("INVALID_INPUT", `${name} 必须是对象。`);
+  }
+  return value as Record<string, unknown>;
+}
+
 export class McpTools {
   constructor(
     private readonly sessions: SessionService,
     private readonly logger: Logger,
+    private readonly options: McpToolsOptions = {},
   ) {}
 
   list(): McpToolDefinition[] {
@@ -122,9 +234,141 @@ export class McpTools {
       }
       case "nova_identity_assertion":
         return this.assertion(args, requireAuth(context));
+      case "nova_list_mcps":
+        return this.listMcps(args, requireAuth(context));
+      case "nova_install_mcp":
+        return this.installMcp(args, requireAuth(context));
+      case "nova_uninstall_mcp":
+        return this.uninstallMcp(args, requireAuth(context));
+      case "nova_list_mcp_tools":
+        return this.listMcpTools(args, requireAuth(context));
+      case "nova_call_mcp_tool":
+        return this.callMcpTool(args, requireAuth(context));
       default:
         throw new AppError("INVALID_INPUT", `未知工具 ${name}。`);
     }
+  }
+
+  private async listMcps(
+    args: Record<string, unknown>,
+    auth: AuthContext,
+  ): Promise<McpToolResult> {
+    const installedOnly = booleanArg(args, "installedOnly", false);
+    const available = await this.sessions.listAvailableManagedMcps(auth);
+    const installations = await this.sessions.listInstallations(auth.user.id);
+    const installed = new Map(
+      installations
+        .filter(
+          ({ installation }) =>
+            installation.principalKind === auth.principal.kind &&
+            installation.principalId === auth.principal.id,
+        )
+        .map(({ installation, managedMcp }) => [managedMcp.id, installation]),
+    );
+    const mcps = available
+      .filter((mcp) => !installedOnly || installed.has(mcp.id))
+      .sort(
+        (left, right) =>
+          left.name.localeCompare(right.name) ||
+          left.slug.localeCompare(right.slug),
+      )
+      .map((mcp) => {
+        const installation = installed.get(mcp.id);
+        return {
+          slug: mcp.slug,
+          name: mcp.name,
+          description: mcp.description,
+          scopes: mcp.allowedScopes,
+          installed: Boolean(installation),
+          grantedScopes: installation?.scopes ?? [],
+          endpoint: `/mcp/${mcp.slug}`,
+        };
+      });
+    return textResult({
+      principal: {
+        kind: auth.principal.kind,
+        id: auth.principal.id,
+      },
+      mcps,
+    });
+  }
+
+  private async installMcp(
+    args: Record<string, unknown>,
+    auth: AuthContext,
+  ): Promise<McpToolResult> {
+    const slug = stringArg(args, "slug", 64);
+    const mcp = await this.sessions.getManagedMcpBySlug(slug);
+    if (!mcp || mcp.status !== "published") {
+      throw new AppError("NOT_FOUND", "MCP 不存在。");
+    }
+    let scopes = mcp.allowedScopes;
+    if (auth.principal.kind === "oauth_client") {
+      if (!this.options.oauthScopes) {
+        throw new AppError("INTERNAL", "OAuth 安装暂不可用。");
+      }
+      const granted = new Set(
+        await this.options.oauthScopes.authorizedScopes(
+          auth.user.id,
+          auth.principal.id,
+        ),
+      );
+      scopes = mcp.allowedScopes.filter((scope) => granted.has(scope));
+    }
+    const installation = await this.sessions.installManagedMcp({
+      userId: auth.user.id,
+      principal: auth.principal,
+      slug,
+      scopes,
+    });
+    return textResult({
+      installed: true,
+      slug,
+      scopes: installation.scopes,
+    });
+  }
+
+  private async uninstallMcp(
+    args: Record<string, unknown>,
+    auth: AuthContext,
+  ): Promise<McpToolResult> {
+    const slug = stringArg(args, "slug", 64);
+    const removed = await this.sessions.uninstallManagedMcp({
+      userId: auth.user.id,
+      principal: auth.principal,
+      slug,
+    });
+    return textResult({ removed, slug });
+  }
+
+  private async listMcpTools(
+    args: Record<string, unknown>,
+    auth: AuthContext,
+  ): Promise<McpToolResult> {
+    const slug = stringArg(args, "slug", 64);
+    const tools = await this.invoker(auth).listTools(slug);
+    return textResult({ slug, tools });
+  }
+
+  private async callMcpTool(
+    args: Record<string, unknown>,
+    auth: AuthContext,
+  ): Promise<McpToolResult> {
+    const slug = stringArg(args, "slug", 64);
+    const tool = stringArg(args, "tool", 128);
+    const toolArgs = objectArg(args, "arguments");
+    return this.invoker(auth).callTool(slug, tool, toolArgs);
+  }
+
+  private invoker(auth: AuthContext): ManagedMcpToolInvoker {
+    if (this.options.createInvoker) {
+      return this.options.createInvoker(auth);
+    }
+    return new HttpManagedMcpToolInvoker({
+      sessions: this.sessions,
+      auth,
+      logger: this.logger,
+    });
   }
 
   private async login(

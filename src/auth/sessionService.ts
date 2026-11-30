@@ -405,6 +405,13 @@ export class SessionService implements SessionLookup {
     return this.store.listPublishedManagedMcps();
   }
 
+  async listAvailableManagedMcps(auth: AuthContext): Promise<ManagedMcp[]> {
+    const published = await this.store.listPublishedManagedMcps();
+    return published.filter((mcp) =>
+      identitySatisfied(mcp.requiredAttributes, auth.user.identity),
+    );
+  }
+
   async getManagedMcpBySlug(slug: string): Promise<ManagedMcp | null> {
     return this.store.getManagedMcpBySlug(slug);
   }
@@ -474,7 +481,7 @@ export class SessionService implements SessionLookup {
     userId: string;
     principal: Principal;
     slug: string;
-  }): Promise<void> {
+  }): Promise<boolean> {
     const mcp = await this.store.getManagedMcpBySlug(input.slug);
     if (!mcp) throw new AppError("NOT_FOUND", "MCP 不存在。");
     const installation = await this.store.getInstallation(
@@ -482,7 +489,7 @@ export class SessionService implements SessionLookup {
       input.principal,
       mcp.id,
     );
-    if (!installation) return;
+    if (!installation || installation.revokedAt) return false;
     await this.store.revokeInstallation(
       installation.id,
       this.options.clock.now(),
@@ -494,6 +501,7 @@ export class SessionService implements SessionLookup {
       now: this.options.clock.now(),
     });
     await this.store.deleteCacheForUser(input.userId);
+    return true;
   }
 
   async revokeAgentSession(sessionId: string): Promise<void> {

@@ -102,7 +102,7 @@ function buildServices(config: AppConfig, store: Store, logger: Logger) {
       sessions,
       oauth,
       portalCookie: new PortalCookieCodec(config.keyRing.cookieHmac, clock),
-      tools: new McpTools(sessions, logger),
+      tools: new McpTools(sessions, logger, { oauthScopes: oauth }),
       proxy: new ManagedMcpProxy({
         store,
         sessions,

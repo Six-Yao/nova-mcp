@@ -21,6 +21,8 @@ code:
 OAuth 令牌。它拿到的是“这个用户、这个 principal、这个 MCP、这些 scope”的短期证明。
 
 受管 MCP 只解决身份；用户数据由数据面按需提供，见 [`data-plane.md`](./data-plane.md)。
+主 MCP 的目录、安装、工具发现和通用调用契约见
+[`mcp-catalog.md`](./mcp-catalog.md)。
 
 本文定义当前实现的身份契约；上一版实现见 `archive` 分支，仅作参考。
 
@@ -34,7 +36,7 @@ OAuth 令牌。它拿到的是“这个用户、这个 principal、这个 MCP、
 | `/docs` | 下游接入文档 |
 | `/apps/<slug>` | 登录后按 Agent / OAuth 客户端安装或卸载 |
 | `/dashboard` | 登录态、已安装 MCP、退出 |
-| `/mcp` | Nova 自身的 MCP（`nju_login`、`nju_status` 等） |
+| `/mcp` | Nova 自身的 MCP（身份工具及受管 MCP 目录、安装和路由工具） |
 | `/mcp/<slug>` | 受管 MCP 代理入口 |
 | `/.well-known/nova-jwks.json` | Ed25519 公钥 |
 | `/.well-known/oauth-protected-resource` | OAuth 受保护资源元数据 |
@@ -233,6 +235,7 @@ JWT claims：
 - 把 CASTGC、门户 Cookie 或 Nova access token 转给上游，让上游直接访问南大系统。
 - 把课表、成绩等数据放进身份断言，减少一次数据面回调。
 - 允许下游用任意 `audience` 和任意 scope 申请断言。
-- 在 Nova 的 `tools.ts` 里为每个第三方 MCP 注册工具。
+- 把每个第三方 MCP 的具体工具逐个静态展开进主 MCP；v1 用目录、安装和通用路由
+  工具按需发现与调用，见 [`mcp-catalog.md`](./mcp-catalog.md)。
 - 按 `client_name` 或 User-Agent 推断用户身份。
 - 用长期静态 bearer 替代 OAuth / Agent 会话。

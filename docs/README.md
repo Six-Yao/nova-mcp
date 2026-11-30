@@ -30,7 +30,7 @@
 | `docs/AGENTS.md` | — | 文档写作规范 |
 | `docs/architecture.md` | current | 模块、依赖矩阵、能力边界 |
 | `docs/managed-mcp.md` | current | 受管 MCP 身份与代理契约 |
-| `docs/mcp-catalog.md` | target | 主 MCP 的可用 MCP 目录契约 |
+| `docs/mcp-catalog.md` | current | 主 MCP 的 MCP 目录、安装、工具发现与调用契约 |
 | `docs/data-plane.md` | current | 南大数据面接入契约与数据格式 |
 | `docs/data-adapters.md` | current | 数据源 adapter 接入与分块实现规范 |
 | `docs/invariants.md` | current | 安全底线 |

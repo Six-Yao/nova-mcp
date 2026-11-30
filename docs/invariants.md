@@ -10,6 +10,7 @@ code:
   - src/oauth/service.ts
   - src/portal/cookie.ts
   - src/mcp/proxy.ts
+  - src/mcp/invoker.ts
   - src/data/plane.ts
   - src/persistence/store.ts
   - src/server/http.ts
@@ -77,6 +78,11 @@ code:
    不能被网关召回。
 6. 断言是身份凭证，不是数据载体。下游需要数据时走数据面，不要把课表、成绩等塞进
    claims。
+7. 主 MCP 的目录、安装和通用路由工具只作用于当前请求的 principal；工具参数不能
+   指定用户、principal、OAuth client 或上游地址。
+8. 主 MCP 调用子 MCP 时，每次复检 active 南大会话、安装、scope 和身份属性，只发送
+   新签发的短期断言与 data token；客户端 Authorization、Cookie、`Mcp-Session-Id`
+   不转发给子 MCP。
 
 ## 数据面
 
