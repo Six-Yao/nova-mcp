@@ -2,6 +2,8 @@
 
 HTTP 组合层。公开入口是 `src/server/api.ts`。
 
+相关文档：[架构总览](../../docs/architecture.md)、[数据面目标](../../docs/data-plane.md)。
+
 ## 内容
 
 - `http.ts`：创建唯一的 `node:http` 监听器，设置安全头，分派：

@@ -2,6 +2,8 @@
 
 共享内核。其他模块只通过 `src/core/api.ts` 使用它；`core` 不 import 任何业务模块。
 
+相关文档：[架构总览](../../docs/architecture.md)、[安全不变量](../../docs/invariants.md)。
+
 ## 内容
 
 - `domain.ts`：`UserStatus`、`SessionStatus`、`SessionSource`、`UserSummary`、

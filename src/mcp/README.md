@@ -2,6 +2,9 @@
 
 MCP 工具与 Streamable HTTP 传输。公开入口是 `src/mcp/api.ts`。
 
+相关文档：[受管 MCP](../../docs/managed-mcp.md)、[数据面目标](../../docs/data-plane.md)、
+[架构总览](../../docs/architecture.md)。
+
 ## 内容
 
 - `http.ts`：`/mcp` 身份裁决（OAuth 或 `?session=1`）、CORS、transport 生命周期。

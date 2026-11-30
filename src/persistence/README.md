@@ -2,6 +2,8 @@
 
 PostgreSQL 的唯一归属地。应用模块只通过 `src/persistence/api.ts` 使用它。
 
+相关文档：[架构总览](../../docs/architecture.md)、[数据库权限](../../docs/database-permissions.md)。
+
 ## 分层
 
 ```text

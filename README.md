@@ -42,9 +42,17 @@ Nova 同时支持两种 URL-only 登录方式，Host 按自己的能力选择：
 
 ## 代码结构
 
-维护者先读 [`AGENTS.md`](AGENTS.md)，再按模块进入 `src/<module>/README.md`。模块边界、
-依赖矩阵和持久化分层见 [`docs/architecture.md`](docs/architecture.md)；密钥、会话、OAuth
-和数据库不变量见 [`docs/invariants.md`](docs/invariants.md)。
+维护者先读 [`AGENTS.md`](AGENTS.md)，再按 [`docs/README.md`](docs/README.md) 的路线
+进入目标模块的 `src/<module>/README.md` 和 `api.ts`。文档入口：
+
+- 模块边界、依赖矩阵和请求生命周期：[`docs/architecture.md`](docs/architecture.md)
+- 受管 MCP 身份与代理契约：[`docs/managed-mcp.md`](docs/managed-mcp.md)
+- 南大数据面目标契约：[`docs/data-plane.md`](docs/data-plane.md)
+- 密钥、会话、OAuth、数据库不变量：[`docs/invariants.md`](docs/invariants.md)
+- 数据库角色与 people 隔离：[`docs/database-permissions.md`](docs/database-permissions.md)
+
+`docs/data-plane.md` 描述的是数据面目标，当前 `src/data/` 尚未创建；不要把它当作
+现有 API 文档使用。
 
 ```bash
 npm run arch:check   # 跨模块 import / pg / 环检查

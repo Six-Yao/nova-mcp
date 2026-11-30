@@ -1,4 +1,17 @@
-# 数据库权限与隔离
+---
+date: 2026-11-30
+status: current
+code:
+  - src/persistence
+  - db/bootstrap.sql
+  - db/grants.sql
+  - db/migrations/001_init.sql
+  - db/migrations/002_managed_mcp.sql
+---
+
+# Database Permissions
+
+## 是什么
 
 Nova 把业务对象放在 `nova`，把“某个人能看到自己的哪些资料”放在 `people`。运行时不是
 一个能读全表的共享应用角色：网关用 `nova_gateway` 登录；在需要读取本人 people 资料时，
@@ -250,3 +263,26 @@ select people.principal_for_person('<active-person-uuid>');              -- u_�
 - [ ] 数据库没有公网端口；跨网络 TLS 校验开启。
 - [ ] `NOVA_MASTER_KEY` 在 secret manager/只读文件，和数据库备份分开。
 - [ ] `nova_readonly` 读不到 people、CASTGC 密文和 token 哈希。
+
+## 10. 数据面（目标）
+
+数据面 adapter 不 import `pg`，也不拼 SQL；取数逻辑在 adapter，持久化仍只通过
+`persistence/api.ts` 的端口。
+
+- 缓存/审计若落库，新增迁移 + 端口；不要在 `src/data/` 里写 SQL。
+- 缓存键必须包含 `user_id`、principal、resource、参数和 schema 版本；禁止跨用户命中。
+- 审计只记录 resource、principal、状态、耗时和字节数；不记录数据正文、CASTGC、
+  Cookie 或原始 token。
+- 数据面的数据库账号仍使用 `nova_gateway`；不新增能读 people 基表或跨用户数据的角色。
+- 登出/卸载后的缓存清理走端口，不直接 `DELETE`；短 TTL 作为兜底。
+
+数据面落地前先读 [`data-plane.md`](./data-plane.md)。
+
+## 曾经否决的方案
+
+- 让所有应用共用一个能读全表的角色，简化授权。
+- 把当前用户放进可变 session 变量，而不是事务内 `SET LOCAL ROLE`。
+- 允许 `src/mcp`、`src/portal` 或 `src/data` 直接 import `pg`。
+- 把 people 基表权限授予 `app_user` 或 `nova_gateway`。
+- 为数据面缓存建立跨用户共享键，降低取数成本。
+- 把审计做成记录完整响应正文，方便排障。

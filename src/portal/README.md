@@ -2,6 +2,8 @@
 
 浏览器控制台。公开入口是 `src/portal/api.ts`。
 
+相关文档：[架构总览](../../docs/architecture.md)、[受管 MCP](../../docs/managed-mcp.md)。
+
 ## 内容
 
 - `content/site.ts`：站点名、页脚、导航文案。

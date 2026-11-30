@@ -2,6 +2,8 @@
 
 OAuth 2.1 授权服务器。公开入口是 `src/oauth/api.ts`。
 
+相关文档：[架构总览](../../docs/architecture.md)、[安全不变量](../../docs/invariants.md)。
+
 ## 内容
 
 - `service.ts`：客户端、授权码、token、refresh 轮换、scope、grant 统计。

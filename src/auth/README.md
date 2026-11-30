@@ -2,6 +2,9 @@
 
 南京大学登录与会话领域。公开入口是 `src/auth/api.ts`。
 
+相关文档：[架构总览](../../docs/architecture.md)、[受管 MCP](../../docs/managed-mcp.md)、
+[安全不变量](../../docs/invariants.md)。
+
 ## 内容
 
 - `create.ts`：模块工厂，内部装配 CAS 客户端、secret box、断言签名器。

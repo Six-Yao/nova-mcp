@@ -1,102 +1,158 @@
-# Nova 架构：模块、边界与装配
+---
+date: 2026-11-30
+status: current
+code:
+  - src/core/api.ts
+  - src/persistence/api.ts
+  - src/auth/api.ts
+  - src/oauth/api.ts
+  - src/portal/api.ts
+  - src/mcp/api.ts
+  - src/server/api.ts
+  - src/index.ts
+  - scripts/check-architecture.mjs
+---
 
-本文是代码结构的权威说明。目标是让维护者只读自己负责的模块和它的 `api.ts`，不需要先读
-完整个 `src/`。
+# Architecture
 
-## 1. 七个模块
+## 是什么
 
-```text
-src/
-├── core/         共享内核：领域词汇、配置、错误、日志、令牌、HTTP 原语、密码学
-├── persistence/  PostgreSQL：连接、迁移、查询构造、语句目录、事务编排
-├── auth/         南京大学 CAS 登录、NJU 会话、Agent 会话、保活
-├── oauth/        OAuth 2.1 授权服务器：DCR、PKCE、code、token、refresh 轮换
-├── portal/       浏览器控制台：登录、dashboard、Agent 登录页、HTML 外壳
-├── mcp/          MCP 工具与 Streamable HTTP 传输
-├── server/       HTTP 监听器、路由、生命周期
-└── index.ts      组合根：只做装配和进程生命周期
-```
+Nova 是南京大学统一身份认证的 MCP 网关。它把有状态、有协议细节的 CAS 登录封装成
+标准 MCP 身份服务，并让第三方 MCP 在不接触密码、CASTGC 和门户 Cookie 的前提下，
+按用户授权访问南大身份与数据。
 
-共享平台能力拆成两层：`core` 是零业务依赖的内核（配置、错误、HTTP/密码学原语），
-`server` 是 HTTP 适配与生命周期；业务模块永远不 import `server`。这样“平台”不会变成一个
-被所有人依赖、又反过来依赖所有人的万能模块。
+系统按四个面理解：
 
-每个模块只有一个公开入口 `api.ts`。模块之间**只能**通过对方的 `api.ts` 引用，不能直接
-import 对方的 `store.ts`、`query.ts`、`pages.ts`、`tools.ts` 等内部文件。
+| 面 | 职责 | 现状 |
+| --- | --- | --- |
+| 身份面 | CAS 登录、NJU 会话、Agent 会话、OAuth 2.1、身份断言 | 已实现 |
+| 受管 MCP 面 | 注册、安装、按 principal 隔离、`/mcp/<slug>` 代理 | 已实现 |
+| 数据面 | 按用户取数、规范化资源、scope、缓存与审计 | 目标，见 `data-plane.md` |
+| 控制面 | 门户、dashboard、安装页、CLI、开发者文档、审计 | 已实现 |
 
-## 2. 依赖矩阵
+设计目标：
 
-| 模块          | 允许依赖                               | 职责                                               |
-| ------------- | -------------------------------------- | -------------------------------------------------- |
-| `core`        | 无                                     | 不依赖任何业务模块                                 |
-| `persistence` | `core`                                 | 只在这里出现 `pg` 和 SQL                           |
-| `auth`        | `core`, `persistence`                  | 管理 NJU 会话和 Agent 会话                         |
-| `oauth`       | `core`, `persistence`, `portal`        | 只复用 portal 的 HTML 外壳、错误页和限流器         |
-| `portal`      | `core`, `auth`                         | 浏览器会话和页面                                   |
-| `mcp`         | `core`, `auth`, `oauth`                | 身份裁决、工具注册、MCP 传输                       |
-| `server`      | `core`, `auth`, `oauth`, `portal`, `mcp` | 只做 HTTP 路由和生命周期，不含业务规则             |
+- Host 只配置一个 URL；用户浏览器完成登录和授权，配置里不出现密码或长期 token。
+- 每个用户、每个 Host / OAuth 客户端独立授权，凭证不能跨 principal 冒充。
+- 下游 MCP 永远拿不到 CASTGC、门户 Cookie、Nova access token；只拿到短期断言或
+  数据面 token。
+- 南大数据按需取用，不在断言或安装时预推送；数据 schema 由适配器/领域拥有，核心
+  不维护全局数据本体。
 
-`index.ts` 是唯一允许同时引用多个模块 `api.ts` 的装配点。
+## 边界与依赖
 
-### 自动检查
-
-```bash
-npm run arch:check
-```
-
-`scripts/check-architecture.mjs` 会检查：
-
-1. 跨模块 import 必须落在 `<module>/api.js`；
-2. 依赖必须在上述矩阵内；
-3. `pg` 只能出现在 `persistence`；
-4. 模块图不能有环。
-
-改完结构先跑它，再跑 `npm run typecheck`。
-
-## 3. 公开接口不是“把所有东西 export 出去”
-
-`api.ts` 只暴露**其他模块真正需要的粗粒度能力**：
-
-- `auth/api.ts`：`SessionService`、`createSessionService`、`KeepaliveScheduler`、
-  `createSessionLookup`、`StatusReport`，以及受管 MCP 的公开视图类型。CAS 客户端、secret
-  box、signer、视图转换器都是内部实现。
-- `persistence/api.ts`：`Store`、连接/迁移函数、聚合端口（`UserStore`、`SessionStore`、
-  `AgentStore`、`EventStore`、`OAuthStore`）和窄读模型（`UserRecord`、`SessionRecord`、
-  `OAuthTokenRecord` 等）。SQL 行类型、命令输入和 `QueryBuilder` 留在模块内部。
-- `oauth/api.ts`：`OAuthService`、`NovaOAuthProvider`、`createOAuthApp`、`isOAuthPath`。
-  OAuth 路由表由 `oauth/paths.ts` 拥有，server 不再重复路径字面量。
-- `portal/api.ts`：`handlePortal`、共享 HTML 外壳（`layout`/`escapeHtml`）、错误页、
-  限流器。
-- `mcp/api.ts`：`handleMcp`、`McpRequestContext`、`handleManagedMcpProxy`、
-  `ManagedProxyContext`。`createMcpServer`、`ToolContext` 和 `TOOL_COUNT` 是模块内实现，
-  测试直接引用内部文件。
-- `server/api.ts`：`startHttpServer` 及句柄类型。
-
-新增跨模块能力时，先问：**调用方真的需要这个动词吗？** 不要把内部 repository、SQL
-builder 或页面片段升级成公共 API。
-
-## 4. 契约注入：打断 auth ↔ oauth 环
-
-`auth` 需要统计/吊销 OAuth grant，`oauth` 需要判断用户是否还有活跃 NJU 会话。如果互相
-import 就会形成环。`core/contracts.ts` 定义两个窄接口：
+依赖边（源模块 → 允许 import 的模块）：
 
 ```text
-SessionLookup     oauth  -> auth 的只读问题：hasActiveSession(userId)
-OAuthGrantAdmin   auth   -> oauth 的管理动作：countGrants / revokeForUser
+index.ts    → 全部模块（只装配，不写业务）
+server      → core, auth, oauth, portal, mcp, data（data 目标）
+mcp         → core, auth, oauth
+data        → core, persistence（目标）
+portal      → core, auth
+oauth       → core, persistence, portal
+auth        → core, persistence
+persistence → core
+core        → 无
 ```
 
-组合根构造具体实现并注入：
+`data` 需要的用户会话能力由组合根注入，不形成 `data → auth` 的源码依赖。
+
+| 模块 | 目录 | 公开入口 | 负责 | 允许依赖 |
+| --- | --- | --- | --- | --- |
+| core | `src/core/` | `api.ts` | 领域词汇、配置、错误、日志、令牌、HTTP、密码学 | 无 |
+| persistence | `src/persistence/` | `api.ts` | PostgreSQL、SQL、迁移、事务、端口 | core |
+| auth | `src/auth/` | `api.ts` | CAS、NJU 会话、Agent 会话、保活、受管 MCP 授权与断言 | core, persistence |
+| oauth | `src/oauth/` | `api.ts` | OAuth 2.1、DCR、PKCE、code/token、refresh 轮换 | core, persistence, portal |
+| portal | `src/portal/` | `api.ts` | 浏览器登录、dashboard、安装页、HTML 外壳 | core, auth |
+| mcp | `src/mcp/` | `api.ts` | MCP 工具、身份裁决、Streamable HTTP、受管代理 | core, auth, oauth |
+| data | `src/data/`（目标） | `api.ts` | 南大数据面：资源注册、适配器、规范化、缓存、审计 | core, persistence |
+| server | `src/server/` | `api.ts` | HTTP 监听、路由、生命周期 | core, auth, oauth, portal, mcp, data |
+| composition | `src/index.ts` | — | 只做装配和进程生命周期 | 全部 |
+
+跨模块只能 import 对方的 `api.ts`。`scripts/check-architecture.mjs` 把这条约定变成
+可执行门禁，并检查 `pg` 归属、模块环和未注册目录。新增 `data` 模块时必须同步更新
+该脚本的模块清单和依赖矩阵。
+
+## 请求生命周期
+
+### OAuth
 
 ```text
-createSessionLookup(store)  ──► OAuthService
-OAuthService                ──► createSessionService({ oauth })
+Host ── /mcp 无 token ──► 401 + protected-resource metadata
+     ── /register ──────► DCR 公开客户端 + PKCE S256
+     ── /authorize ─────► 浏览器 CAS 登录 + 用户同意
+     ── /token ─────────► access / refresh（库中只存 keyed HMAC）
+     ── /mcp + Bearer ──► OAuthService.authenticate → AuthContext
 ```
 
-`auth` 和 `oauth` 在源码层面互不认识，只在 `index.ts` 相遇。
+access token 每次校验都要求用户仍有 active 南大会话；refresh 严格轮换，旧值在事务中
+吊销；登出会吊销该用户全部 OAuth token 和 Agent 绑定。
 
-## 5. 持久化的分层
+### Agent 会话
 
-不要把 `persistence` 理解成“一堆 repository”。它内部有明确的四层：
+```text
+Host ── initialize /mcp?session=1 ──► 创建 agent_sessions 行，返回 Mcp-Session-Id
+     ── nju_login ────────────────► 一次性 nova_lgn_… 链接
+     ── 浏览器 /agent-login ──────► CAS 登录，state 原子消费
+     ── 后续 /mcp + Mcp-Session-Id ► 解析绑定用户
+```
+
+`Mcp-Session-Id` 是 Nova 自己的 `agent_sessions` 行，不是 SDK 协议会话；SDK transport
+使用 `sessionIdGenerator: undefined`。
+
+### 门户 Cookie
+
+`/login` 成功后设置签名的 `nova_portal` Cookie，只用于门户和 OAuth 授权页。它不是
+`/mcp` 凭证，也不能访问受管 MCP 代理。
+
+### 受管 MCP 代理
+
+```text
+Host ── /mcp/<slug> ──► OAuth 或已绑定 Agent 会话
+                       ──► authorizeManagedMcp：active 会话 + 未撤销安装 + 身份属性
+                       ──► 签 aud=<audience> 的短期断言
+                       ──► 上游只收到断言和协议头
+上游 ── Mcp-Session-Id ──► AES-GCM 封存到 managed_mcp_sessions
+```
+
+客户端 `Authorization`、Cookie、`Mcp-Session-Id` 不会转发给上游；卸载会软撤销安装
+并删除该 principal 的代理会话。完整契约见 [`managed-mcp.md`](./managed-mcp.md)。
+
+### 数据读取（目标）
+
+```text
+上游 MCP ── 工具执行 ──► GET /nju/v1/resources/:namespace/:resource
+                          Authorization: Bearer <data token>
+                       ──► data 模块验签、复检安装/会话/scope
+                       ──► adapter 用该用户 active 会话取数
+                       ──► 返回薄信封，核心不解释 data 字段
+```
+
+数据面只接受已注册 namespace 和受控参数；不接受任意 URL；缓存按用户隔离。完整契约
+见 [`data-plane.md`](./data-plane.md)。
+
+## 关键决策
+
+- **一个模块一个 `api.ts`。** 公开的是粗粒度能力，不是内部 repository、SQL builder
+  或页面片段。新增跨模块能力前先判断调用方是否真的需要这个动词。
+- **契约注入打断环。** `auth` 和 `oauth` 互不 import：`OAuthGrantAdmin` 和
+  `SessionLookup` 定义在 `core/contracts.ts`，由组合根注入。数据面同样通过
+  `NjuSessionAccess` 获取用户会话，不 import CAS 内部。
+- **持久化分层。** `query.ts` 是执行器/builder，`statements/` 是唯一写 SQL 的地方，
+  `store.ts` 只编排事务、锁顺序和端口实现。
+- **身份只来自凭据。** 不从工具参数、User-Agent、client name 推断人；`client_name`
+  只是 Agent 的应用标签。
+- **受管 MCP 是身份代理，不是数据通道。** 上游拿到的是短期断言，不是 CASTGC 或
+  Nova token；数据必须另走数据面。
+- **数据面是拉取，不是推送。** 课表等数据动态变化，按需取数比安装时快照更可靠；
+  断言只授权实时访问，不授权长期保存。
+- **数据 schema 归适配器，不归核心。** 核心只认 namespace、resource、scope 和薄
+  信封；每个适配器拥有自己的领域字段和版本。
+- **scope 按域。** 例如 `nju-academic:read` 覆盖课表、考试、成绩，避免一个功能一个
+  scope 的爆炸。
+- **无全局单例。** 依赖显式传参、可实例化，只有 `src/index.ts` 装配。
+
+## 持久化分层
 
 ```text
 pool.ts / migrate.ts        连接与 schema 生命周期
@@ -108,72 +164,54 @@ schema.ts + statements/*    TABLES 和按领域分组的语句工厂
 store.ts                    事务、锁顺序、跨语句编排；实现 api.ts 的端口
 ```
 
-- `statements/{users,people,sessions,agents,oauth,managedMcp,events}.ts` 是 SQL 的唯一归属地。
+- `statements/{users,people,sessions,agents,oauth,managedMcp,events}.ts` 是 SQL 的
+  唯一归属地。
 - `store.ts` 不拼 SQL，只选择语句、控制事务和传参。
 - 应用模块拿到的是 `AuthStore` / `OAuthStore` 这类聚合端口，不是通用
-  `select(table, where)`。持久化实现可以换，但端口动词不变。
+  `select(table, where)`。
 - 现有 `001_init.sql` 是空库基线；上线后只追加新迁移，不改已应用文件；校验和由
   `nova.schema_migrations` 强制。
 
-## 6. HTTP 组合
+数据库角色、people 隔离和授权顺序见 [`database-permissions.md`](./database-permissions.md)。
 
-`server/http.ts` 是唯一创建 `node:http` 监听器的地方：
+## 当前与目标
 
-```text
-/healthz                 健康检查
-/.well-known/nova-jwks.json
-/authorize /token ...    -> oauthApp（Express 子应用）
-/mcp                     -> mcp/api.handleMcp
-/mcp/<slug>              -> mcp/api.handleManagedMcpProxy
-/、/docs、/apps/<slug>   -> portal/api.handlePortal
-其他                     -> portal/api.handlePortal
-```
+| 能力 | 状态 | 权威文档 |
+| --- | --- | --- |
+| CAS 登录、NJU 会话、保活 | 已实现 | `src/auth/README.md`、`invariants.md` |
+| OAuth 2.1、DCR、PKCE、refresh 轮换 | 已实现 | `src/oauth/README.md`、`invariants.md` |
+| Agent 会话与一次性登录绑定 | 已实现 | `src/auth/README.md`、`code-reading-guide.md` |
+| 受管 MCP 注册、安装、代理、断言 | 已实现 | `managed-mcp.md` |
+| 数据面资源注册与适配器 | 目标 | `data-plane.md` |
+| `docs:check` 文档门禁 | 目标 | `docs/AGENTS.md` |
 
-- `mcp/http.ts` 只处理 MCP 身份和 transport，不再包含门户路由。
-- `portal/http.ts` 只处理浏览器页面和表单。
-- `server/http.ts` 负责 CORS/安全头、OAuth 子应用、Cookie codec、限流器和关闭流程。
-- `core/http.ts` 提供共享的 body 读取、Cookie、JSON/HTML 响应和客户端 IP。
+## 曾经否决的方案
 
-## 7. 请求身份路径
+- **单体模块或共享 `utils`。** 会让 HTTP、CAS、SQL、页面和适配器混在一起，破坏
+  `arch:check` 能表达的边界。
+- **`auth` 与 `oauth` 直接互相 import。** 形成环，且把会话和授权服务器的生命周期
+  绑死；改用窄契约注入。
+- **把数据塞进身份断言。** JWT 体积、时效、隐私和 schema 耦合都不可控；断言只表达
+  身份和授权。
+- **把 CASTGC 或门户 Cookie 转给上游 MCP。** 上游一旦泄露就拥有用户全部校内权限；
+  违反 `invariants.md`。
+- **在 Nova 里为每种数据注册一个 MCP 工具。** `tools.ts` 会变成数据本体表，第三方
+  无法自助扩展；数据面用通用 resource 路由。
+- **建立全局 `Course` / `Grade` / `Exam` 统一模型。** 不同校内系统的语义和版本节奏
+  不一致；每个适配器拥有自己的 schema，核心只认信封。
+- **开放通用 HTTP 代理给第三方。** 等于把浏览器能力和 SSRF 面交出去；只允许适配器
+  注册的 namespace 和受控参数。
+- **一次性重写身份面。** 现有 OAuth、Agent 会话和受管代理是稳定资产；数据面按
+  [`data-plane.md`](./data-plane.md) 的契约接入。
 
-只有三条，不能互相冒充：
+## 已知边界
 
-1. **OAuth**：`Authorization: Bearer nova_oat_…` → `OAuthService.authenticate` → `AuthContext`。
-2. **Agent 会话**：`/mcp?session=1` 的 `Mcp-Session-Id` → `SessionService.resolveAgentSession`
-   → 绑定的用户。
-3. **门户 Cookie**：`nova_portal` 只用于 portal 和 OAuth 授权页，不是 `/mcp` 凭证。
-4. **受管 MCP 代理**：`/mcp/<slug>` 接受 OAuth 或已绑定的 Agent 会话，然后必须通过
-   `SessionService.authorizeManagedMcp` 的 principal 安装检查；门户 Cookie 不能代替。
-
-人类身份永远来自凭据本身，绝不从工具参数、User-Agent 或 client name 推断。Agent 的
-持久 principal 名称来自客户端在初始化时上报的 `clientInfo.name`，它只是应用标签，不是
-身份凭据，也不能用来占用其他用户的 Agent。
-
-## 8. 新增功能放在哪
-
-| 需求                         | 位置                                                        |
-| ---------------------------- | ----------------------------------------------------------- |
-| 新 MCP 工具                  | `mcp/tools.ts`，身份只从 `ToolContext.auth` 取               |
-| 新登录/校验规则              | `auth/sessionService.ts` 或 `auth/cas/*`                     |
-| 新 OAuth grant/scope 规则    | `oauth/service.ts`                                          |
-| 新页面                       | `portal/pages.ts` + `portal/http.ts`                        |
-| 新表/新查询                  | 新迁移 + `persistence/statements/<域>.ts` + `store.ts` + 端口 |
-| 新 HTTP 路由                 | `server/http.ts`；业务处理放对应模块                        |
-| 受管 MCP 注册/安装/断言      | `auth/sessionService.ts` + `persistence/statements/managedMcp.ts` |
-| 下游 MCP 代理                | `mcp/proxy.ts`；只调用 `SessionService`                     |
-| 新跨模块只读能力             | `core/contracts.ts` 加窄接口，组合根注入                    |
-
-## 9. 已知边界与后续演进
-
-- `auth` / `oauth` 只接收 `persistence` 的窄读模型（`SessionRecord`、`UserRecord`、
-  `OAuthTokenRecord` 等）。写命令类型仍由 persistence 拥有，调用方用结构化对象传入，但不在
-  自己的模块里命名或再导出 SQL 行形状。这样端口签名变化时，耦合面只落在真正使用的字段上。
-- `oauth` 复用 `portal` 的 HTML 外壳和限流器。这是有意的单向依赖；portal 的公开 API
-  只暴露 `layout`、`escapeHtml`、`errorPage` 和 `SlidingWindowRateLimiter`。
-- 限流器是进程内内存实现；多副本部署需要在反向代理或共享存储层补限流。
-- 受管 MCP 的上游 URL 只存在于服务端注册表；代理没有通用 SSRF 防护，管理员必须只注册
-  可信的 http(s) 地址，且生产环境应阻止访问内网/元数据地址。
-- OAuth 资源元数据仍是单个 `/mcp` 资源；`/mcp/<slug>` 的隔离依赖代理层的安装检查，而
+- 受管 MCP 的上游 URL 由管理员配置，属于受信配置；代理没有通用 SSRF 防护，生产环境
+  仍应阻止访问内网/元数据地址。
+- OAuth 资源元数据仍是单个 `/mcp` 资源；`/mcp/<slug>` 的隔离依赖代理层的安装检查，
   不是每个 slug 一套 OAuth 资源。
-- `SessionService`（约 650 行）仍是 auth 的核心类。拆分时应按“Agent 会话 / 账号会话 /
-  CAS 刷新”切，而不是按文件行数机械切。
+- 限流器是进程内内存实现；多副本部署需要在反向代理或共享存储层补限流。
+- `SessionService` 仍是 auth 的核心类；拆分时按“Agent 会话 / 账号会话 / CAS 刷新”
+  切，不按文件行数机械切。
+- 数据面尚未实现；`src/data/`、数据 token、resource discovery 和 `docs:check` 都
+  还没有落地。
