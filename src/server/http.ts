@@ -1076,6 +1076,8 @@ function handleRouteError(
     requestId: state.requestId,
     method: request.method,
     path: request.url?.split("?")[0],
+    origin: request.headers.origin ?? null,
+    secFetchSite: request.headers["sec-fetch-site"] ?? null,
     error,
   });
   const url = new URL(request.url ?? "/", options.config.publicBaseUrl);
