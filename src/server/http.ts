@@ -9,7 +9,6 @@ import {
   headerValue,
   isSameOriginRequest,
   parseCookies,
-  parseScopes,
   publicJwk,
   readForm,
   readJson,
@@ -654,19 +653,12 @@ async function handleAuthorize(
     return;
   }
   if (method === "GET") {
-    let scopes: string[];
-    try {
-      scopes = parseScopes(authorize.scope);
-    } catch {
-      throw new AppError("INVALID_REQUEST", "scope 格式不正确。");
-    }
     sendHtml(
       response,
       200,
       renderConsent({
         user: current.page,
         client,
-        scopes,
         params: {
           client_id: authorize.clientId,
           redirect_uri: authorize.redirectUri,

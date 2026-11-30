@@ -45,6 +45,12 @@ button.danger{background:var(--danger)}
 .ok{color:var(--ok)}.danger-text{color:var(--danger)}
 .notice{border-left:4px solid var(--accent);background:var(--accent-soft);padding:12px 14px;border-radius:8px;margin:16px 0}
 .notice.error{border-color:var(--danger);background:#fef1f0;color:#7a271a}
+.consent{max-width:640px;margin:18px auto 0;padding:40px 32px;text-align:center}
+.consent-mark{width:58px;height:58px;border-radius:18px;background:var(--accent-soft);color:var(--accent);display:grid;place-items:center;margin:0 auto 18px;font-size:24px;font-weight:750}
+.consent-label{margin:0;color:var(--muted);font-size:12px;font-weight:700;letter-spacing:.12em;text-transform:uppercase}
+.consent-client{font-size:26px;line-height:1.2;margin:8px 0 0}
+.consent-copy{max-width:500px;margin:14px auto 0;color:var(--muted)}
+.consent-actions{display:flex;justify-content:center;gap:12px;flex-wrap:wrap;margin-top:26px}
 code,pre{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px}
 pre{background:#111827;color:#e5e7eb;padding:16px;border-radius:10px;overflow:auto}
 table{width:100%;border-collapse:collapse;background:var(--paper);border:1px solid var(--line);border-radius:12px;overflow:hidden}
@@ -286,12 +292,6 @@ export function renderApp(input: {
         `<option value="${principal.kind}:${escapeHtml(principal.id)}">${escapeHtml(principal.label)}</option>`,
     )
     .join("");
-  const grantedScopes =
-    input.mcp.allowedScopes.length === 0
-      ? `<p class="muted small">该 MCP 未声明 scope。</p>`
-      : `<ul>${input.mcp.allowedScopes
-          .map((scope) => `<li><code>${escapeHtml(scope)}</code></li>`)
-          .join("")}</ul>`;
   const current = input.installations
     .filter(({ managedMcp }) => managedMcp.id === input.mcp.id)
     .map(
@@ -306,11 +306,9 @@ ${input.message ? `<div class="notice">${escapeHtml(input.message)}</div>` : ""}
     <h3>安装 / 更新授权</h3>
     ${principals.length === 0 ? `<p class="muted">还没有可安装的 principal。先通过 Agent 登录或 OAuth 客户端连接 Nova。</p>` : `<form method="post" action="/apps/${encodeURIComponent(input.mcp.slug)}">
       <input type="hidden" name="action" value="install">
-      <label for="principal">Principal</label>
+      <label for="principal">安装给</label>
       <select id="principal" name="principal" required>${options}</select>
-      <label>Scope 能力上限</label>
-      ${grantedScopes}
-      <p class="muted small">Agent 安装授予全部上限；OAuth 客户端安装授予其已授权 scope 与上限的交集。子 MCP 在工具执行时按需调用数据 resource。</p>
+      <p class="muted small">安装后，该 Agent 可使用这个 MCP 声明的数据能力；具体调用由它按需决定。</p>
       <div class="row" style="margin-top:16px"><button type="submit">安装</button></div>
     </form>`}
   </section>
@@ -328,7 +326,6 @@ ${input.message ? `<div class="notice">${escapeHtml(input.message)}</div>` : ""}
 export function renderConsent(input: {
   user: PageUser;
   client: OAuthClient;
-  scopes: string[];
   params: Record<string, string>;
   error?: string;
 }): string {
@@ -338,27 +335,21 @@ export function renderConsent(input: {
         `<input type="hidden" name="${escapeHtml(key)}" value="${escapeHtml(value)}">`,
     )
     .join("");
-  const scopeList =
-    input.scopes.length === 0
-      ? `<p class="muted">此请求不申请数据 scope。</p>`
-      : `<ul>${input.scopes
-          .map((scope) => `<li><code>${escapeHtml(scope)}</code></li>`)
-          .join("")}</ul>
-<p class="muted small">确认后会整体授予客户端本次请求的全部 scope，不会逐项选择。</p>`;
   return layout(
-    `<h1>授权 ${escapeHtml(input.client.clientName)}</h1>
-<p class="lead">该客户端请求以你的南京大学身份访问 Nova。它不会收到密码、CASTGC 或门户 Cookie。</p>
-${input.error ? `<div class="notice error">${escapeHtml(input.error)}</div>` : ""}
-<form method="post" action="/oauth/authorize" class="card">
+    `<form method="post" action="/oauth/authorize" class="card consent">
   ${hidden}
-  <h3>本次授予的 scope</h3>
-  ${scopeList}
-  <div class="row" style="margin-top:20px">
-    <button type="submit" name="decision" value="allow">允许</button>
-    <button type="submit" name="decision" value="deny" class="secondary">拒绝</button>
+  <div class="consent-mark">N</div>
+  <p class="consent-label">授权请求</p>
+  <h1 class="consent-client">${escapeHtml(input.client.clientName)}</h1>
+  <p class="lead consent-copy">请求使用你的南京大学身份连接 Nova。</p>
+  ${input.error ? `<div class="notice error">${escapeHtml(input.error)}</div>` : ""}
+  <p class="muted">授权后，它只能访问你已安装的 MCP。数据由子 MCP 按需调用，Nova 不会把密码、CASTGC 或门户 Cookie 交给它。</p>
+  <div class="consent-actions">
+    <button type="submit" name="decision" value="allow">允许授权</button>
+    <button type="submit" name="decision" value="deny" class="secondary">取消</button>
   </div>
 </form>
-<p class="small muted">客户端 ID：${escapeHtml(input.client.clientId)}</p>`,
+<p class="small muted" style="text-align:center">请求方 ID：${escapeHtml(input.client.clientId)} · 你可以随时在控制台撤销授权。</p>`,
     { title: "授权", user: input.user },
   );
 }

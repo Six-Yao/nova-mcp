@@ -236,6 +236,8 @@ test("OAuth consent grants all requested scopes without per-scope inputs", async
   );
   assert.equal(consent.statusCode, 200);
   assert.match(consent.body(), /name="scope" value="nju-academic:read nju-library:read"/);
+  assert.match(consent.body(), /授权请求/);
+  assert.doesNotMatch(consent.body(), /本次授予的 scope/);
   assert.doesNotMatch(consent.body(), /type="checkbox"/);
   assert.doesNotMatch(consent.body(), /requested_scope/);
 

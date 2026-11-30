@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { ManagedMcp } from "../src/core/api.js";
-import { renderApp } from "../src/portal/api.js";
+import type { ManagedMcp, OAuthClient } from "../src/core/api.js";
+import { renderApp, renderConsent } from "../src/portal/api.js";
 import { user } from "./helpers.js";
 
 const mcp: ManagedMcp = {
@@ -18,7 +18,18 @@ const mcp: ManagedMcp = {
   updatedAt: new Date("2026-01-01T00:00:00Z"),
 };
 
-test("install page shows declared scopes without per-scope inputs", () => {
+const client: OAuthClient = {
+  clientId: "nova_client_test",
+  clientSecretHash: null,
+  clientName: "Codex",
+  redirectUris: ["https://client.example/callback"],
+  grantTypes: ["authorization_code"],
+  tokenEndpointAuthMethod: "none",
+  createdAt: new Date("2026-01-01T00:00:00Z"),
+  updatedAt: new Date("2026-01-01T00:00:00Z"),
+};
+
+test("install page shows the principal without scope controls", () => {
   const html = renderApp({
     user: { user, njuSessionActive: true },
     mcp,
@@ -33,7 +44,30 @@ test("install page shows declared scopes without per-scope inputs", () => {
   });
 
   assert.doesNotMatch(html, /type="checkbox"/);
-  assert.match(html, /nju-academic:read/);
-  assert.match(html, /nju-library:read/);
-  assert.match(html, /能力上限/);
+  assert.doesNotMatch(html, /nju-academic:read/);
+  assert.doesNotMatch(html, /nju-library:read/);
+  assert.match(html, /安装给/);
+  assert.match(html, /test-agent/);
+});
+
+test("consent page names the requester without a scope list", () => {
+  const html = renderConsent({
+    user: { user, njuSessionActive: true },
+    client,
+    params: {
+      client_id: client.clientId,
+      redirect_uri: client.redirectUris[0]!,
+      response_type: "code",
+      scope: "nju-academic:read",
+      code_challenge: "a".repeat(43),
+      code_challenge_method: "S256",
+    },
+  });
+
+  assert.match(html, /授权请求/);
+  assert.match(html, /Codex/);
+  assert.match(html, /允许授权/);
+  assert.doesNotMatch(html, /本次授予的 scope/);
+  assert.doesNotMatch(html, /Scope 能力上限/);
+  assert.doesNotMatch(html, /type="checkbox"/);
 });
