@@ -66,6 +66,12 @@ export class DataRegistry {
       );
   }
 
+  scopes(): string[] {
+    return [
+      ...new Set([...this.resources.values()].map((resource) => resource.scope)),
+    ].sort();
+  }
+
   resolve(
     namespace: string,
     resource: string,

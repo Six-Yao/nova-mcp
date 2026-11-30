@@ -119,6 +119,11 @@ export interface Store {
   getOAuthClient(clientId: string): Promise<OAuthClient | null>;
   listOAuthClientsForUser(userId: string): Promise<OAuthClient[]>;
   userHasOAuthClient(userId: string, clientId: string): Promise<boolean>;
+  listOAuthGrantScopes(
+    userId: string,
+    clientId: string,
+    now: Date,
+  ): Promise<string[]>;
   createAuthorizationCode(input: {
     codeHash: string;
     clientId: string;

@@ -467,11 +467,22 @@ async function route(
       const action = form.get("action");
       try {
         if (action === "install") {
+          const principal = parsePrincipal(form.get("principal"));
+          let scopes = mcp.allowedScopes;
+          if (principal.kind === "oauth_client") {
+            const granted = new Set(
+              await options.oauth.authorizedScopes(
+                current.page.user.id,
+                principal.id,
+              ),
+            );
+            scopes = mcp.allowedScopes.filter((scope) => granted.has(scope));
+          }
           await options.sessions.installManagedMcp({
             userId: current.page.user.id,
-            principal: parsePrincipal(form.get("principal")),
+            principal,
             slug,
-            scopes: form.getAll("scope"),
+            scopes,
           });
           redirect(response, `/apps/${encodeURIComponent(slug)}?ok=installed`);
           return;
@@ -590,6 +601,7 @@ async function handleAuthorize(
     code_challenge?: string | null;
     code_challenge_method?: string | null;
   };
+  let decision: string | null = null;
   if (method === "GET") {
     values = {
       client_id: url.searchParams.get("client_id"),
@@ -605,20 +617,16 @@ async function handleAuthorize(
       throw new AppError("ACCESS_DENIED", "跨站授权请求已拒绝。");
     }
     const form = await readForm(request);
-    const grantedScopes = form.getAll("scope");
+    decision = form.get("decision");
     values = {
       client_id: form.get("client_id"),
       redirect_uri: form.get("redirect_uri"),
       response_type: form.get("response_type"),
-      // The consent page keeps the original request in `requested_scope`;
-      // `scope` checkboxes are the user's granted subset.
-      scope: form.get("requested_scope") ?? grantedScopes.join(" "),
+      scope: form.get("scope"),
       state: form.get("state"),
       code_challenge: form.get("code_challenge"),
       code_challenge_method: form.get("code_challenge_method"),
     };
-    (values as Record<string, unknown>).decision = form.get("decision");
-    (values as Record<string, unknown>).grantedScopes = grantedScopes;
   }
   const authorize = authorizeRequestFromValues(values);
   const client = await options.oauth.validateAuthorizeRequest(authorize);
@@ -663,6 +671,7 @@ async function handleAuthorize(
           client_id: authorize.clientId,
           redirect_uri: authorize.redirectUri,
           response_type: authorize.responseType,
+          scope: authorize.scope,
           ...(authorize.state ? { state: authorize.state } : {}),
           code_challenge: authorize.codeChallenge,
           code_challenge_method: authorize.codeChallengeMethod,
@@ -672,7 +681,6 @@ async function handleAuthorize(
     return;
   }
 
-  const decision = (values as Record<string, unknown>).decision;
   if (decision === "deny") {
     const target = new URL(authorize.redirectUri);
     target.searchParams.set("error", "access_denied");
@@ -680,11 +688,9 @@ async function handleAuthorize(
     redirect(response, target.toString());
     return;
   }
-  const granted = ((values as Record<string, unknown>).grantedScopes as string[]).join(" ");
   const result = await options.oauth.authorize({
     ...authorize,
     userId: current.page.user.id,
-    grantedScope: granted,
   });
   void state;
   redirect(response, result.redirectUrl);

@@ -55,6 +55,10 @@ function numberOf(value: unknown): number | null {
   return null;
 }
 
+function numberOfOrZero(value: unknown): number {
+  return numberOf(value) ?? 0;
+}
+
 function normalizeTimetable(payload: unknown): unknown {
   const root = asRecord(payload);
   const items = listOf(root.courses ?? root.data ?? root.items);
@@ -66,10 +70,10 @@ function normalizeTimetable(payload: unknown): unknown {
         name: stringOf(course.name ?? course.courseName ?? course.title),
         teacher: stringOf(course.teacher ?? course.instructor),
         location: stringOf(course.location ?? course.classroom ?? course.place),
-        weekday: Number(course.weekday ?? course.dayOfWeek ?? 0),
-        startSection: Number(course.startSection ?? course.start ?? 0),
-        endSection: Number(course.endSection ?? course.end ?? 0),
-        weeks: listOf(course.weeks).map((week) => Number(week)),
+        weekday: numberOfOrZero(course.weekday ?? course.dayOfWeek),
+        startSection: numberOfOrZero(course.startSection ?? course.start),
+        endSection: numberOfOrZero(course.endSection ?? course.end),
+        weeks: listOf(course.weeks).map(numberOfOrZero),
       };
     }),
   };

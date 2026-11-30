@@ -307,15 +307,12 @@ export class SessionService implements SessionLookup {
   async issueDataToken(
     context: AuthContext,
     managedMcp: ManagedMcp,
-    scopes: string[],
   ): Promise<{ token: string; expiresAt: Date }> {
     const { installation, session } = await this.authorizeManagedMcp(context, managedMcp);
+    const scopes = installation.scopes;
     this.validateScopes(scopes);
-    if (
-      !isScopeSubset(scopes, installation.scopes) ||
-      !isScopeSubset(scopes, managedMcp.allowedScopes)
-    ) {
-      throw new AppError("ACCESS_DENIED", "请求的 scope 超出安装授权范围。");
+    if (!isScopeSubset(scopes, managedMcp.allowedScopes)) {
+      throw new AppError("ACCESS_DENIED", "安装 scope 超出该 MCP 的允许范围。");
     }
     const now = this.options.clock.now();
     const iat = Math.floor(now.getTime() / 1000);
@@ -446,8 +443,10 @@ export class SessionService implements SessionLookup {
     if (!mcp || mcp.status !== "published") {
       throw new AppError("NOT_FOUND", "MCP 不存在。");
     }
-    this.validateScopes(input.scopes);
-    if (!isScopeSubset(input.scopes, mcp.allowedScopes)) {
+    const scopes =
+      input.principal.kind === "agent" ? mcp.allowedScopes : input.scopes;
+    this.validateScopes(scopes);
+    if (!isScopeSubset(scopes, mcp.allowedScopes)) {
       throw new AppError("ACCESS_DENIED", "安装 scope 超出该 MCP 的允许范围。");
     }
     if (input.principal.kind === "agent") {
@@ -466,7 +465,7 @@ export class SessionService implements SessionLookup {
       userId: input.userId,
       principal: input.principal,
       managedMcpId: mcp.id,
-      scopes: input.scopes,
+      scopes,
       now: this.options.clock.now(),
     });
   }

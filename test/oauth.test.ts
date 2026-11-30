@@ -48,6 +48,20 @@ class MemoryOAuthStore {
   async userHasOAuthClient() {
     return true;
   }
+  async listOAuthGrantScopes(userId: string, clientId: string, now: Date) {
+    const scopes = new Set<string>();
+    for (const token of this.tokens.values()) {
+      if (
+        token.userId === userId &&
+        token.clientId === clientId &&
+        !token.revokedAt &&
+        token.expiresAt > now
+      ) {
+        for (const scope of token.scope) scopes.add(scope);
+      }
+    }
+    return [...scopes].sort();
+  }
   async createAuthorizationCode(input: Parameters<Store["createAuthorizationCode"]>[0]) {
     const code: OAuthAuthorizationCode = {
       codeHash: input.codeHash,
@@ -150,6 +164,7 @@ function service(store: MemoryOAuthStore) {
     accessTokenTtlSeconds: 3600,
     refreshTokenTtlSeconds: 86400,
     codeTtlSeconds: 300,
+    supportedScopes: ["nju-academic:read"],
   });
 }
 
@@ -189,6 +204,10 @@ test("OAuth authorization code + PKCE + refresh rotation", async () => {
 
   const access = await oauth.validateAccessToken(tokens.access_token);
   assert.equal(access.userId, njuSession.userId);
+  assert.deepEqual(
+    await oauth.authorizedScopes(njuSession.userId, registered.client.clientId),
+    ["nju-academic:read"],
+  );
 
   const refreshed = await oauth.refresh({
     clientId: registered.client.clientId,
@@ -281,26 +300,12 @@ test("OAuth enforces the registered authorization code grant", async () => {
   );
 });
 
-test("OAuth rejects a tampered granted scope", async () => {
+test("OAuth metadata advertises only registered data scopes", () => {
   const store = new MemoryOAuthStore();
   const oauth = service(store);
-  const registered = await oauth.registerClient({
-    clientName: "Scope Client",
-    redirectUris: ["http://localhost:4321/callback"],
-  });
-  const verifier = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~";
-  await assert.rejects(
-    () =>
-      oauth.authorize({
-        clientId: registered.client.clientId,
-        redirectUri: "http://localhost:4321/callback",
-        responseType: "code",
-        scope: "nju-academic:read",
-        grantedScope: "not a scope!",
-        codeChallenge: pkceChallenge(verifier),
-        codeChallengeMethod: "S256",
-        userId: njuSession.userId,
-      }),
-    (error: unknown) => error instanceof AppError && error.code === "INVALID_REQUEST",
+  assert.deepEqual(oauth.metadata().scopes_supported, ["nju-academic:read"]);
+  assert.deepEqual(
+    oauth.protectedResourceMetadata().scopes_supported,
+    ["nju-academic:read"],
   );
 });

@@ -5,13 +5,15 @@ code:
   - src/mcp/proxy.ts
   - src/auth/sessionService.ts
   - src/auth/sessionAccess.ts
-  - src/persistence/api.ts
-  - src/server/http.ts
+  - src/oauth/service.ts
+  - src/persistence/store.ts
   - src/data/api.ts
   - src/data/registry.ts
   - src/data/plane.ts
   - src/data/adapters/academic.ts
-  - db/migrations/001_initial.sql
+  - src/portal/pages.ts
+  - src/server/http.ts
+  - src/index.ts
 ---
 
 # Data Plane
@@ -19,41 +21,42 @@ code:
 ## 是什么
 
 数据面让第三方 MCP 在不接触 CASTGC、门户 Cookie 或 Nova access token 的前提下，按
-用户授权读取南大数据。它解决的是“上游已经知道是谁，但拿不到数据”的缺口。
+用户授权读取南大数据。模型是**按需拉取**：上游在工具执行期间，用短期 data token 调
+Nova 的资源端点；Nova 用该用户的 active 南大会话取数，规范化后返回。
 
-模型是**按需拉取**：上游在工具执行期间，用短期 data token 调 Nova 的资源端点；
-Nova 用该用户的 active 南大会话取数，规范化后返回；核心不预推送、不在断言里塞数据。
+本文定义接入契约：用户安装或授权 MCP 时整体确认本次能力，不逐项勾选数据 scope；
+具体读取哪些数据由子 MCP 在运行时按需决定。
 
-## 边界与依赖
+## 范围与边界
 
-```text
-MCP Host ── /mcp/<slug> ──► mcp 代理 ──► 上游 MCP
-                                          │  工具执行
-                                          ▼
-                                   GET /nju/v1/resources/...
-                                          │
-                                          ▼
-                                       data 模块
-                                          │  验签、复检、路由
-                                          ▼
-                                   adapter（academic/library/...）
-                                          │  使用用户 active 会话
-                                          ▼
-                                      南大系统
-```
+当前实现：
 
-| 模块 | 职责 |
-| --- | --- |
-| `mcp` | 鉴权、安装检查、签身份断言、签 data token、转发 |
-| `data` | resource registry、参数校验、adapter 调度、信封、缓存、审计 |
-| `auth` | 提供 `NjuSessionAccess`：用指定用户会话执行一次取数；不暴露 CAS 内部 |
-| `persistence` | 可选的缓存/审计端口；SQL 仍只在这里 |
-| `server` | 挂载 `/nju/v1/resources` 路由，不做业务判断 |
+- 受管 MCP 注册时声明 `allowed_scopes`，作为它能使用的数据能力上限。
+- Agent 安装整体授予 `allowed_scopes`；OAuth 安装整体授予该客户端已授权且不超过
+  `allowed_scopes` 的 scope；OAuth 授权页整体授予本次请求的全部 scope。
+- 子 MCP 在工具执行时只调用自己需要的 resource；data token 随代理请求签发。
+- 第三方开发者文档列出稳定的 endpoint、参数、schema 和 DTO。
 
-`data` 不 import `auth` 内部，也不 import `pg`。它依赖 `core` 和 `persistence` 的
-窄端口，`NjuSessionAccess` 由组合根注入。依赖方向仍受 `arch:check` 约束。
+当前不提供：
+
+- 不提供 `library` / `card` 适配器，也不承诺它们的上游接口。
+- 不做按 resource 单独申请 data token 的 token exchange。
+- 不把数据塞进身份断言，也不向第三方开放任意 URL 代理。
+- 不因文档存在就宣称上游数据已验证；academic 上游仍需实测。
 
 ## 契约
+
+### 授权模型
+
+1. 管理员注册 MCP 时设置 `allowed_scopes`，例如 `nju-academic:read`。
+2. Agent 安装时授予 `allowed_scopes` 全部；OAuth 授权页整体授予客户端本次请求的
+   全部 scope，安装时只保留 `allowed_scopes` 内的部分。
+3. 用户整体确认本次 scope 集合，不再由用户勾选或填写子集。
+4. 代理每个 `/mcp/<slug>` 请求时，签发包含安装 scope 的短期 data token。
+5. 子 MCP 根据工具实际需要调用数据 resource；数据面逐请求校验 scope、安装和会话。
+
+scope 仍然是授权上限，不是调用清单。一个 MCP 声明 `nju-academic:read` 后，可以在
+需要时调用课表、考试或成绩中的任意一个，但不能越过安装范围调用其他数据域。
 
 ### 端点
 
@@ -63,7 +66,7 @@ GET /nju/v1/resources/:namespace/:resource
 Authorization: Bearer <data token>
 ```
 
-发现端点按 token 的 scope 过滤，只返回调用方有权访问的资源：
+发现端点按 token 的 scope 过滤，只返回调用方有权访问的 resource：
 
 ```json
 {
@@ -95,9 +98,69 @@ Authorization: Bearer <data token>
 `v1` 是 API 版本；`schema` + `version` 是资源数据版本。破坏性 schema 变化必须提升
 `version` 或新增 resource 名，并保留旧版本的弃用窗口；不能静默改字段含义。
 
+### 资源目录
+
+| resource | scope | params | schema |
+| --- | --- | --- | --- |
+| `academic/timetable` | `nju-academic:read` | `term`（可选） | `nju.academic.timetable` v1 |
+| `academic/exams` | `nju-academic:read` | `term`（可选） | `nju.academic.exams` v1 |
+| `academic/grades` | `nju-academic:read` | `term`（可选） | `nju.academic.grades` v1 |
+
+`term` 必须形如 `2026-2027-1`，即 `YYYY-YYYY-1|2`。省略时由 adapter 决定默认学期。
+
+`library` 和 `card` 当前没有 resource，也不会出现在 OAuth metadata 中。调用未注册的
+namespace/resource 返回 `RESOURCE_NOT_FOUND`。
+
+### 数据格式
+
+信封字段固定为 `schema`、`version`、`resource`、`retrievedAt`、`data`。
+`academic/timetable` 示例：
+
+```json
+{
+  "schema": "nju.academic.timetable",
+  "version": 1,
+  "resource": "nju://academic/timetable?term=2026-2027-1",
+  "retrievedAt": "2026-11-30T02:00:00.000Z",
+  "data": {
+    "courses": [{
+      "id": "course-1", "name": "示例课程", "teacher": "示例教师",
+      "location": "示例楼 101", "weekday": 1, "startSection": 1,
+      "endSection": 2, "weeks": [1, 2, 3]
+    }]
+  }
+}
+```
+
+`academic/exams` 的 `data`：
+
+```json
+{
+  "exams": [{
+    "courseId": "course-1", "courseName": "示例课程",
+    "date": "2027-01-10", "startTime": "09:00", "endTime": "11:00",
+    "location": "示例楼 101", "seat": "A-01"
+  }]
+}
+```
+
+`academic/grades` 的 `data`：
+
+```json
+{
+  "grades": [{
+    "courseId": "course-1", "courseName": "示例课程",
+    "credit": 3, "score": 90, "gradePoint": 4, "term": "2026-2027-1"
+  }]
+}
+```
+
+字符串字段缺失时返回空串；成绩的 `credit`、`score`、`gradePoint` 缺失时为 `null`；
+课表的数值字段缺失时为 `0`。下游不要把空值当作真实成绩或真实排课。
+
 ### 命名
 
-- `namespace` 是数据源/领域，例如 `academic`、`library`、`card`。
+- `namespace` 是数据源/领域，例如 `academic`。
 - `resource` 是领域内资源，例如 `timetable`、`exams`、`grades`。
 - `namespace` / `resource` 使用小写字母、数字和连字符；核心只做格式校验和注册表
   查找，不解释领域语义。
@@ -111,16 +174,18 @@ scope 按域，不按字段或功能：
 
 ```text
 nju-academic:read     课表、考试、成绩
-nju-library:read      借阅、馆藏
-nju-card:read         一卡通余额、流水
+nju-library:read      借阅、馆藏（未提供）
+nju-card:read         一卡通余额、流水（未提供）
 ```
 
 - 每个 resource 声明一个必需 scope。
 - 受管 MCP 的 `allowed_scopes` 是它能申请的上限。
-- 安装 scope 是 `allowed_scopes` 的子集；data token 的 scope 又是安装 scope 的子集。
+- 安装 scope 是本次整体授予的集合：Agent 安装等于 `allowed_scopes`，OAuth 安装等于
+  客户端已授权 scope 与 `allowed_scopes` 的交集；data token 的 scope 等于安装 scope。
 - v1 数据面只读；写操作需要单独设计审批、幂等和审计，不复用 `:read`。
+- 只有存在已注册 resource 的 scope 会出现在对外 metadata 和开发者文档中。
 - scope 字符集沿用现有断言校验：字母、数字、`:`、`_`、`-`。因此域前缀用
-  `nju-academic`，不用 `nju.academic`；需要点号时要先改校验和迁移，不能只改文档。
+  `nju-academic`，不用 `nju.academic`。
 
 ### Data token
 
@@ -130,21 +195,21 @@ nju-card:read         一卡通余额、流水
 2. data token：`aud=nova-data`，给上游调用数据面。
 
 data token 通过 `X-Nova-Data-Token` 请求头转发给上游，不写进断言、不暴露给浏览器。
-建议 claims：
+上游调用数据面时把它放进 `Authorization: Bearer <token>`。claims：
 
 ```text
 aud = nova-data
 sub / nju_sub
 principal_kind / principal_id
 managed_mcp_id
+installation_id
 scope
 jti
-iat / exp（60–120 秒）
+iat / exp（默认 90 秒，可配置为 60–120 秒）
 ```
 
 数据面只接受 `aud=nova-data`；身份断言（`aud=<slug>`）不能直接当 data token 使用。
-data token 也不能访问 `/mcp` 或 `/mcp/<slug>`。v1 使用双 token；需要更强隔离时再上
-RFC 8693 token exchange 或 mTLS，不改变资源契约。
+data token 也不能访问 `/mcp` 或 `/mcp/<slug>`。
 
 ### 适配器
 
@@ -155,12 +220,6 @@ academic adapter
   timetable -> nju-academic:read
   exams     -> nju-academic:read
   grades    -> nju-academic:read
-
-library adapter
-  loans     -> nju-library:read
-
-card adapter
-  balance   -> nju-card:read
 ```
 
 适配器职责：
@@ -208,7 +267,8 @@ card adapter
   调用方传完整 URL、host、method 或自定义 header。
 - **每次复检。** 验签之外，还要重新确认用户 active 南大会话、安装未撤销、scope 覆盖。
   不能只信 token 内的快照。
-- **短 TTL。** data token 建议 60–120 秒；上游应在工具执行期间使用，不缓存 token。
+- **短 TTL。** data token 默认 90 秒，可配置为 60–120 秒；上游应在工具执行期间使用，
+  不缓存 token。
 - **按用户隔离。** 缓存键至少包含 `user_id`、principal、resource、参数和 schema
   版本；禁止跨用户命中。登出/卸载后清理该用户缓存，短 TTL 兜底。
 - **限流。** 按 principal + resource 限流；上游系统配额由适配器单独控制。
@@ -233,19 +293,6 @@ card adapter
   每个 adapter 拥有自己的 schema，核心只认信封。
 - **安装时预推送快照。** 课表、余额等数据会过期；按需拉取更可靠。
 - **按字段或按功能拆 scope。** scope 会爆炸；按域授权，adapter 内部再细分。
+- **安装时让用户逐项选择数据 scope。** 用户无法判断内部 resource 语义；由 MCP 声明
+  能力上限、运行时按需取数更可控。
 - **跨用户共享缓存。** 降低取数成本，但会造成数据串线和隐私泄露。
-
-## 实现状态
-
-当前实现包含数据面路由、data token 验签、discovery、按用户隔离的短缓存、限流、
-审计和 `academic` adapter。`academic` 的上游地址由管理员通过
-`NOVA_ACADEMIC_BASE_URL` 配置，adapter 只访问该 origin 下的固定路径：
-`/api/timetable`、`/api/exams`、`/api/grades`。
-
-当前参数和错误路径测试覆盖：
-
-- token audience、签名、过期、scope 过滤，以及 discovery 的会话/安装复检；
-- 未声明参数、未注册 resource、安装撤销和会话失效；
-- 缓存按用户、principal 隔离，参数进入缓存键（实现键还包含 resource 和 schema
-  版本）；
-- 数据读取审计不包含 payload 和凭据。

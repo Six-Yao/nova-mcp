@@ -102,9 +102,10 @@ export function renderHome(mcps: ManagedMcp[], user: PageUser | null): string {
 }
 
 export function renderDocs(baseUrl: string): string {
+  const origin = escapeHtml(new URL(baseUrl).origin);
   return layout(
     `<h1>下游接入</h1>
-<p class="lead">受管 MCP 使用短期 Ed25519 断言识别用户；数据通过 <code>/nju/v1/resources</code> 按需拉取。</p>
+<p class="lead">受管 MCP 使用短期 Ed25519 断言识别用户；数据由子 MCP 在工具执行时按需调用 <code>/nju/v1/resources</code>。</p>
 <h2>1. 连接受管 MCP</h2>
 <pre>{
   "mcpServers": {
@@ -114,18 +115,84 @@ export function renderDocs(baseUrl: string): string {
   }
 }</pre>
 <p class="muted">客户端使用 OAuth 连接；Nova 在每次请求重新检查安装、scope 与南京大学会话。</p>
-<h2>2. 验签身份断言</h2>
+<h2>2. 授权方式</h2>
+<p>MCP 注册时声明的 <code>allowed_scopes</code> 是数据能力上限。Agent 安装整体授予全部上限；OAuth 安装整体授予该客户端已授权且不超过上限的 scope。用户不逐项选择；子 MCP 在工具执行时只调用自己需要的 resource。</p>
+<p class="muted">Agent 安装整体授予该 MCP 声明的全部 scope；OAuth 安装授予客户端已授权且不超过上限的 scope。OAuth 授权页整体授予本次请求的全部 scope，每次数据请求仍会复检南京大学会话、安装状态和 scope。</p>
+<h2>3. 验签身份断言</h2>
 <table><tr><th>检查项</th><th>要求</th></tr>
 <tr><td>算法</td><td>只接受 <code>EdDSA</code></td></tr>
 <tr><td>公钥</td><td><code>${escapeHtml(baseUrl)}/.well-known/nova-jwks.json</code></td></tr>
 <tr><td>aud</td><td>固定为本 MCP 注册的 audience</td></tr>
-<tr><td>iss</td><td>固定为 <code>${escapeHtml(new URL(baseUrl).origin)}</code></td></tr>
+<tr><td>iss</td><td>固定为 <code>${origin}</code></td></tr>
 <tr><td>scope</td><td>确认授权后再执行操作</td></tr>
 </table>
-<h2>3. 拉取数据</h2>
+<h2>4. 拉取数据</h2>
 <pre>GET ${escapeHtml(baseUrl)}/nju/v1/resources
 Authorization: Bearer &lt;X-Nova-Data-Token&gt;</pre>
-<p class="muted">数据面不接受任意 URL、host 或自定义 header。数据仅在用户会话有效且安装未撤销时返回。</p>`,
+<p>Nova 把短期 data token 放在 <code>X-Nova-Data-Token</code> 请求头转发给上游；调用数据面时把它放进 <code>Authorization: Bearer</code>。数据 token 只用于数据面，不能访问 <code>/mcp</code>。</p>
+<p class="muted">数据面不接受任意 URL、host 或自定义 header。数据仅在用户会话有效且安装未撤销时返回。</p>
+<h2>5. 当前数据接口</h2>
+<table><tr><th>resource</th><th>scope</th><th>参数</th><th>schema</th></tr>
+<tr><td><code>academic/timetable</code></td><td><code>nju-academic:read</code></td><td><code>term</code> 可选</td><td><code>nju.academic.timetable</code> v1</td></tr>
+<tr><td><code>academic/exams</code></td><td><code>nju-academic:read</code></td><td><code>term</code> 可选</td><td><code>nju.academic.exams</code> v1</td></tr>
+<tr><td><code>academic/grades</code></td><td><code>nju-academic:read</code></td><td><code>term</code> 可选</td><td><code>nju.academic.grades</code> v1</td></tr>
+</table>
+<p><code>term</code> 形如 <code>2026-2027-1</code>。当前没有 <code>library</code> 或 <code>card</code> 数据接口；对应 scope 不代表已有 resource。</p>
+<h3>academic/timetable</h3>
+<pre>{
+  "schema": "nju.academic.timetable",
+  "version": 1,
+  "resource": "nju://academic/timetable?term=2026-2027-1",
+  "retrievedAt": "2026-11-30T02:00:00.000Z",
+  "data": {
+    "courses": [{
+      "id": "course-1",
+      "name": "示例课程",
+      "teacher": "示例教师",
+      "location": "示例楼 101",
+      "weekday": 1,
+      "startSection": 1,
+      "endSection": 2,
+      "weeks": [1, 2, 3]
+    }]
+  }
+}</pre>
+<h3>academic/exams</h3>
+<pre>{
+  "schema": "nju.academic.exams",
+  "version": 1,
+  "resource": "nju://academic/exams?term=2026-2027-1",
+  "retrievedAt": "2026-11-30T02:00:00.000Z",
+  "data": {
+    "exams": [{
+      "courseId": "course-1",
+      "courseName": "示例课程",
+      "date": "2027-01-10",
+      "startTime": "09:00",
+      "endTime": "11:00",
+      "location": "示例楼 101",
+      "seat": "A-01"
+    }]
+  }
+}</pre>
+<h3>academic/grades</h3>
+<pre>{
+  "schema": "nju.academic.grades",
+  "version": 1,
+  "resource": "nju://academic/grades?term=2026-2027-1",
+  "retrievedAt": "2026-11-30T02:00:00.000Z",
+  "data": {
+    "grades": [{
+      "courseId": "course-1",
+      "courseName": "示例课程",
+      "credit": 3,
+      "score": 90,
+      "gradePoint": 4,
+      "term": "2026-2027-1"
+    }]
+  }
+}</pre>
+<p class="muted">字符串字段缺失时返回空串；成绩数值字段缺失时为 <code>null</code>；课表数值字段缺失时为 <code>0</code>。下游不要把空值当作真实数据。</p>`,
     { title: "接入文档" },
   );
 }
@@ -219,12 +286,12 @@ export function renderApp(input: {
         `<option value="${principal.kind}:${escapeHtml(principal.id)}">${escapeHtml(principal.label)}</option>`,
     )
     .join("");
-  const scopeChecks = input.mcp.allowedScopes
-    .map(
-      (scope) =>
-        `<label class="check"><input type="checkbox" name="scope" value="${escapeHtml(scope)}" checked><span><code>${escapeHtml(scope)}</code></span></label>`,
-    )
-    .join("");
+  const grantedScopes =
+    input.mcp.allowedScopes.length === 0
+      ? `<p class="muted small">该 MCP 未声明 scope。</p>`
+      : `<ul>${input.mcp.allowedScopes
+          .map((scope) => `<li><code>${escapeHtml(scope)}</code></li>`)
+          .join("")}</ul>`;
   const current = input.installations
     .filter(({ managedMcp }) => managedMcp.id === input.mcp.id)
     .map(
@@ -241,8 +308,9 @@ ${input.message ? `<div class="notice">${escapeHtml(input.message)}</div>` : ""}
       <input type="hidden" name="action" value="install">
       <label for="principal">Principal</label>
       <select id="principal" name="principal" required>${options}</select>
-      <label>Scope</label>
-      ${scopeChecks || `<p class="muted small">该 MCP 未声明 scope。</p>`}
+      <label>Scope 能力上限</label>
+      ${grantedScopes}
+      <p class="muted small">Agent 安装授予全部上限；OAuth 客户端安装授予其已授权 scope 与上限的交集。子 MCP 在工具执行时按需调用数据 resource。</p>
       <div class="row" style="margin-top:16px"><button type="submit">安装</button></div>
     </form>`}
   </section>
@@ -264,32 +332,27 @@ export function renderConsent(input: {
   params: Record<string, string>;
   error?: string;
 }): string {
-  const hidden = [
-    ...Object.entries(input.params)
-      .filter(([key]) => key !== "scope")
-      .map(
-        ([key, value]) =>
-          `<input type="hidden" name="${escapeHtml(key)}" value="${escapeHtml(value)}">`,
-      ),
-    `<input type="hidden" name="requested_scope" value="${escapeHtml(input.scopes.join(" "))}">`,
-  ].join("");
-  const checks =
+  const hidden = Object.entries(input.params)
+    .map(
+      ([key, value]) =>
+        `<input type="hidden" name="${escapeHtml(key)}" value="${escapeHtml(value)}">`,
+    )
+    .join("");
+  const scopeList =
     input.scopes.length === 0
       ? `<p class="muted">此请求不申请数据 scope。</p>`
-      : input.scopes
-          .map(
-            (scope) =>
-              `<label class="check"><input type="checkbox" name="scope" value="${escapeHtml(scope)}" checked><span><code>${escapeHtml(scope)}</code></span></label>`,
-          )
-          .join("");
+      : `<ul>${input.scopes
+          .map((scope) => `<li><code>${escapeHtml(scope)}</code></li>`)
+          .join("")}</ul>
+<p class="muted small">确认后会整体授予客户端本次请求的全部 scope，不会逐项选择。</p>`;
   return layout(
     `<h1>授权 ${escapeHtml(input.client.clientName)}</h1>
 <p class="lead">该客户端请求以你的南京大学身份访问 Nova。它不会收到密码、CASTGC 或门户 Cookie。</p>
 ${input.error ? `<div class="notice error">${escapeHtml(input.error)}</div>` : ""}
 <form method="post" action="/oauth/authorize" class="card">
   ${hidden}
-  <h3>请求的 scope</h3>
-  ${checks}
+  <h3>本次授予的 scope</h3>
+  ${scopeList}
   <div class="row" style="margin-top:20px">
     <button type="submit" name="decision" value="allow">允许</button>
     <button type="submit" name="decision" value="deny" class="secondary">拒绝</button>

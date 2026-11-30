@@ -26,6 +26,7 @@ export interface OAuthServiceOptions {
   accessTokenTtlSeconds: number;
   refreshTokenTtlSeconds: number;
   codeTtlSeconds: number;
+  supportedScopes: string[];
 }
 
 export interface AuthorizeRequest {
@@ -189,23 +190,13 @@ export class OAuthService {
     return client;
   }
 
-  async authorize(
-    input: AuthorizeRequest & { userId: string; grantedScope?: string },
-  ): Promise<AuthorizeResult> {
+  async authorize(input: AuthorizeRequest & { userId: string }): Promise<AuthorizeResult> {
     const client = await this.validateAuthorizeRequest(input);
-    let requestedScopes: string[];
-    let grantedScopes: string[];
+    let scopes: string[];
     try {
-      requestedScopes = parseScopes(input.scope);
-      grantedScopes =
-        input.grantedScope === undefined
-          ? requestedScopes
-          : parseScopes(input.grantedScope);
+      scopes = parseScopes(input.scope);
     } catch {
       throw new AppError("INVALID_REQUEST", "授权 scope 格式不正确。");
-    }
-    if (!isScopeSubset(grantedScopes, requestedScopes)) {
-      throw new AppError("INVALID_REQUEST", "授权 scope 不能超出请求范围。");
     }
     await this.options.sessionLookup.requireActive(input.userId);
     const now = this.options.clock.now();
@@ -217,7 +208,7 @@ export class OAuthService {
       redirectUri: input.redirectUri,
       codeChallenge: input.codeChallenge,
       codeChallengeMethod: "S256",
-      scope: grantedScopes,
+      scope: scopes,
       expiresAt: new Date(now.getTime() + this.options.codeTtlSeconds * 1000),
       now,
     });
@@ -424,6 +415,10 @@ export class OAuthService {
     return this.store.listOAuthClientsForUser(userId);
   }
 
+  async authorizedScopes(userId: string, clientId: string): Promise<string[]> {
+    return this.store.listOAuthGrantScopes(userId, clientId, this.options.clock.now());
+  }
+
   metadata(): Record<string, unknown> {
     const issuer = this.options.publicBaseUrl.origin;
     return {
@@ -440,7 +435,7 @@ export class OAuthService {
         "client_secret_basic",
         "client_secret_post",
       ],
-      scopes_supported: ["nju-academic:read", "nju-library:read", "nju-card:read"],
+      scopes_supported: this.options.supportedScopes,
     };
   }
 
@@ -450,7 +445,7 @@ export class OAuthService {
       resource: new URL("/mcp", issuer).toString(),
       authorization_servers: [issuer],
       bearer_methods_supported: ["header"],
-      scopes_supported: ["nju-academic:read", "nju-library:read", "nju-card:read"],
+      scopes_supported: this.options.supportedScopes,
     };
   }
 

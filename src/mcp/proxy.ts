@@ -71,11 +71,7 @@ export class ManagedMcpProxy {
       mcp.audience,
       installation.scopes,
     );
-    const dataToken = await this.options.sessions.issueDataToken(
-      context.auth,
-      mcp,
-      installation.scopes,
-    );
+    const dataToken = await this.options.sessions.issueDataToken(context.auth, mcp);
 
     const sessionHash = context.clientSessionToken
       ? hmacToken(this.options.keyRing.tokenHmac, context.clientSessionToken)

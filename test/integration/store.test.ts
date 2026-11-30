@@ -103,6 +103,10 @@ test(
           ?.kind,
         "access",
       );
+      assert.deepEqual(
+        await store.listOAuthGrantScopes(user.id, client.clientId, now),
+        ["nju-academic:read"],
+      );
     } finally {
       await store.close();
     }

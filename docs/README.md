@@ -30,7 +30,7 @@
 | `docs/AGENTS.md` | — | 文档写作规范 |
 | `docs/architecture.md` | current | 模块、依赖矩阵、能力边界 |
 | `docs/managed-mcp.md` | current | 受管 MCP 身份与代理契约 |
-| `docs/data-plane.md` | current | 南大数据面契约 |
+| `docs/data-plane.md` | current | 南大数据面接入契约与数据格式 |
 | `docs/invariants.md` | current | 安全底线 |
 
 ## 4. 单一事实来源
@@ -41,7 +41,7 @@
 | 文档骨架和写作规则 | `docs/AGENTS.md` |
 | 目标模块边界和依赖矩阵 | `docs/architecture.md` |
 | 下游身份断言与代理行为 | `docs/managed-mcp.md` |
-| 下游数据 resource、token、错误码 | `docs/data-plane.md` |
+| 下游数据 resource、参数、DTO、token、错误码 | `docs/data-plane.md` |
 | 密钥、会话、OAuth、数据面安全底线 | `docs/invariants.md` |
 
 ## 5. 开发与验证

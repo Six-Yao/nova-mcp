@@ -111,11 +111,7 @@ test("assertion requires an installation and matching attributes", async () => {
 });
 
 test("data token is audience-bound to nova-data", async () => {
-  const token = await service().issueDataToken(
-    authContext,
-    mcp,
-    ["nju-academic:read"],
-  );
+  const token = await service().issueDataToken(authContext, mcp);
   const claims = verifyJwt(token.token, {
     publicKey: keyRing.assertionPublicKey,
     expectedKeyId: keyRing.assertionKeyId,
@@ -125,6 +121,7 @@ test("data token is audience-bound to nova-data", async () => {
   });
   assert.equal(claims.managed_mcp_id, mcp.id);
   assert.equal(claims.principal_kind, "oauth_client");
+  assert.equal(claims.scope, "nju-academic:read");
 });
 
 test("assertion rejects a non-finite ttl", async () => {

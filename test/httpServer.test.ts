@@ -185,8 +185,8 @@ test("malformed portal cookies do not break public requests", async () => {
   assert.equal(response.statusCode, 303);
 });
 
-test("OAuth consent accepts multiple requested scopes", async () => {
-  let granted: string | undefined;
+test("OAuth consent grants all requested scopes without per-scope inputs", async () => {
+  let authorizedScope: string | undefined;
   const oauthClient = {
     clientId: "client-1",
     clientSecretHash: null,
@@ -205,7 +205,7 @@ test("OAuth consent accepts multiple requested scopes", async () => {
     oauth: {
       validateAuthorizeRequest: async () => oauthClient,
       authorize: async (input) => {
-        granted = input.grantedScope;
+        authorizedScope = input.scope;
         return {
           redirectUrl:
             "https://client.example/callback?code=nova_ac_test&state=state-1",
@@ -235,17 +235,12 @@ test("OAuth consent accepts multiple requested scopes", async () => {
     { cookie },
   );
   assert.equal(consent.statusCode, 200);
-  assert.match(
-    consent.body(),
-    /name="requested_scope" value="nju-academic:read nju-library:read"/,
-  );
+  assert.match(consent.body(), /name="scope" value="nju-academic:read nju-library:read"/);
+  assert.doesNotMatch(consent.body(), /type="checkbox"/);
+  assert.doesNotMatch(consent.body(), /requested_scope/);
 
   const form = new URLSearchParams(authorize);
-  form.set("requested_scope", authorize.get("scope") ?? "");
-  form.delete("scope");
   form.set("decision", "allow");
-  form.append("scope", "nju-academic:read");
-  form.append("scope", "nju-library:read");
   const approved = await request(
     server,
     "POST",
@@ -258,5 +253,54 @@ test("OAuth consent accepts multiple requested scopes", async () => {
     form.toString(),
   );
   assert.equal(approved.statusCode, 303);
-  assert.equal(granted, "nju-academic:read nju-library:read");
+  assert.equal(authorizedScope, "nju-academic:read nju-library:read");
+});
+
+test("OAuth app install grants only scopes already authorized for the client", async () => {
+  let installed: Parameters<SessionService["installManagedMcp"]>[0] | null = null;
+  const academic = {
+    ...mcp("Academic"),
+    allowedScopes: ["nju-academic:read", "nju-library:read"],
+  };
+  const server = serverUnderTest({
+    sessions: {
+      getUser: async () => user,
+      hasActiveSession: async () => true,
+      getManagedMcpBySlug: async () => academic,
+      installManagedMcp: async (input) => {
+        installed = input;
+        return installation;
+      },
+    },
+    oauth: {
+      authorizedScopes: async () => ["nju-library:read", "nju-card:read"],
+    },
+  });
+  const cfg = config();
+  const cookie = `nova_portal=${new PortalCookieCodec(
+    cfg.keyRing.cookieHmac,
+    clock,
+  ).encode(user.id, 3600)}`;
+  const response = await request(
+    server,
+    "POST",
+    "/apps/calendar",
+    {
+      cookie,
+      origin: "https://nova.example",
+      "content-type": "application/x-www-form-urlencoded",
+    },
+    new URLSearchParams({
+      action: "install",
+      principal: "oauth_client:client-1",
+    }).toString(),
+  );
+
+  assert.equal(response.statusCode, 303);
+  assert.deepEqual(installed, {
+    userId: user.id,
+    principal: { kind: "oauth_client", id: "client-1" },
+    slug: "calendar",
+    scopes: ["nju-library:read"],
+  });
 });

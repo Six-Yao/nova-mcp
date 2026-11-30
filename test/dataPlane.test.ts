@@ -7,7 +7,12 @@ import {
   signJwt,
   type DataEnvelope,
 } from "../src/core/api.js";
-import { DataPlane, DataRegistry, type DataAdapter } from "../src/data/api.js";
+import {
+  AcademicAdapter,
+  DataPlane,
+  DataRegistry,
+  type DataAdapter,
+} from "../src/data/api.js";
 import type { Store } from "../src/persistence/api.js";
 import { installation } from "./helpers.js";
 
@@ -254,4 +259,89 @@ test("data rejects an expired token", async () => {
     () => plane().data.discover(token({ expiresAt: now - 60 })),
     (error: unknown) => error instanceof AppError && error.code === "AUTH_REQUIRED",
   );
+});
+
+test("academic adapter normalizes timetable, exam and grade fields", async () => {
+  const adapter = new AcademicAdapter({
+    baseUrl: new URL("https://academic.example"),
+    sessions: {
+      hasActive: async () => true,
+      withSession: async (_userId, origin, run) => {
+        assert.equal(origin, "https://academic.example");
+        return run({
+          fetch: async (input) => {
+            const path = new URL(input).pathname;
+            const payloads: Record<string, unknown> = {
+              "/api/timetable": {
+                courses: [{ name: "示例课程", weekday: "3", weeks: ["1", "2"] }],
+              },
+              "/api/exams": { exams: [{ courseName: "示例考试" }] },
+              "/api/grades": { grades: [{ courseName: "示例成绩", score: "90" }] },
+            };
+            return new Response(JSON.stringify(payloads[path]), { status: 200 });
+          },
+        });
+      },
+    },
+  });
+
+  assert.deepEqual(
+    await adapter.read({
+      userId: installation.userId,
+      resource: "timetable",
+      params: { term: "2026-2027-1" },
+    }),
+    {
+      courses: [{
+        id: "",
+        name: "示例课程",
+        teacher: "",
+        location: "",
+        weekday: 3,
+        startSection: 0,
+        endSection: 0,
+        weeks: [1, 2],
+      }],
+    },
+  );
+  assert.deepEqual(
+    await adapter.read({
+      userId: installation.userId,
+      resource: "exams",
+      params: {},
+    }),
+    {
+      exams: [{
+        courseId: "",
+        courseName: "示例考试",
+        date: "",
+        startTime: "",
+        endTime: "",
+        location: "",
+        seat: "",
+      }],
+    },
+  );
+  assert.deepEqual(
+    await adapter.read({
+      userId: installation.userId,
+      resource: "grades",
+      params: {},
+    }),
+    {
+      grades: [{
+        courseId: "",
+        courseName: "示例成绩",
+        credit: null,
+        score: 90,
+        gradePoint: null,
+        term: "",
+      }],
+    },
+  );
+});
+
+test("data registry advertises each registered scope once", () => {
+  const registry = new DataRegistry([adapter]);
+  assert.deepEqual(registry.scopes(), ["nju-test:read"]);
 });

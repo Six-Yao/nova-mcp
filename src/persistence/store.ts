@@ -702,6 +702,23 @@ export class PostgresStore implements Store {
     return (result.rowCount ?? 0) > 0;
   }
 
+  async listOAuthGrantScopes(
+    userId: string,
+    clientId: string,
+    now: Date,
+  ): Promise<string[]> {
+    const result = await this.query<{ scope: string }>(
+      `SELECT DISTINCT granted.scope
+       FROM nova.oauth_tokens t
+       CROSS JOIN LATERAL unnest(t.scope) AS granted(scope)
+       WHERE t.user_id = $1 AND t.client_id = $2
+         AND t.revoked_at IS NULL AND t.expires_at > $3
+       ORDER BY granted.scope`,
+      [userId, clientId, now],
+    );
+    return result.rows.map((row) => row.scope);
+  }
+
   async createAuthorizationCode(input: {
     codeHash: string;
     clientId: string;

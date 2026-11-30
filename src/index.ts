@@ -49,17 +49,6 @@ function buildServices(config: AppConfig, store: Store, logger: Logger) {
       revokeClient: (userId, clientId) => oauth.revokeClient(userId, clientId),
     },
   });
-  oauth = new OAuthService({
-    store,
-    keyRing: config.keyRing,
-    clock,
-    logger,
-    sessionLookup: sessions,
-    publicBaseUrl: config.publicBaseUrl,
-    accessTokenTtlSeconds: config.oauthAccessTokenTtlSeconds,
-    refreshTokenTtlSeconds: config.oauthRefreshTokenTtlSeconds,
-    codeTtlSeconds: config.oauthCodeTtlSeconds,
-  });
   const sessionAccess = new AuthenticatedSessionAccess({
     store,
     keyRing: config.keyRing,
@@ -71,6 +60,18 @@ function buildServices(config: AppConfig, store: Store, logger: Logger) {
       sessions: sessionAccess,
     }),
   ]);
+  oauth = new OAuthService({
+    store,
+    keyRing: config.keyRing,
+    clock,
+    logger,
+    sessionLookup: sessions,
+    publicBaseUrl: config.publicBaseUrl,
+    accessTokenTtlSeconds: config.oauthAccessTokenTtlSeconds,
+    refreshTokenTtlSeconds: config.oauthRefreshTokenTtlSeconds,
+    codeTtlSeconds: config.oauthCodeTtlSeconds,
+    supportedScopes: registry.scopes(),
+  });
   const data = new DataPlane({
     store,
     registry,
