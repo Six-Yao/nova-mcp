@@ -21,11 +21,14 @@
     "db:migrate": "node --import tsx src/index.ts db:migrate"
   },
   "dependencies": {
-    "pg": "^8.16.3"
+    "jpeg-js": "^0.4.4",
+    "pg": "^8.16.3",
+    "pngjs": "^7.0.0"
   },
   "devDependencies": {
     "@types/node": "^24.10.1",
     "@types/pg": "^8.15.5",
+    "@types/pngjs": "^6.0.5",
     "tsx": "^4.20.6",
     "typescript": "^5.9.3"
   }

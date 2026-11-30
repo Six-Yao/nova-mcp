@@ -72,7 +72,9 @@ export function loadConfig(env: Env = process.env): AppConfig {
   );
   const serviceUrl = httpUrl(
     env.NOVA_CAS_SERVICE_URL?.trim() ||
-      new URL("/auth/cas/callback", publicBaseUrl).toString(),
+      // NJU CAS only accepts pre-registered services; /authserver/a is the
+      // built-in mobile-login endpoint used by the reference implementation.
+      new URL("/authserver/a", casBaseUrl).toString(),
     "NOVA_CAS_SERVICE_URL",
   ).toString();
   const academicBase = env.NOVA_ACADEMIC_BASE_URL?.trim();

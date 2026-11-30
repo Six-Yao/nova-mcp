@@ -7,6 +7,7 @@ import {
   createPublicKey,
   hkdfSync,
   randomBytes,
+  randomInt,
   randomUUID,
   sign,
   timingSafeEqual,
@@ -267,17 +268,36 @@ export function pkceChallenge(verifier: string): string {
   return createHash("sha256").update(verifier).digest("base64url");
 }
 
-export function encryptCasPassword(password: string, salt: string): string {
-  const saltBytes = Buffer.from(salt, "utf8");
-  const key =
-    saltBytes.length === 16
-      ? saltBytes
-      : createHash("sha256").update(saltBytes).digest().subarray(0, 16);
-  const cipher = createCipheriv("aes-128-cbc", key, key);
+const CAS_RANDOM_CHARSET =
+  "ABCDEFGHJKMNPQRSTWXYZabcdefhijkmnprstwxyz2345678";
+
+export function encryptCasPassword(
+  password: string,
+  salt: string,
+  options: { prefix?: string; iv?: string } = {},
+): string {
+  const key = Buffer.from(salt, "utf8");
+  if (key.length !== 16) {
+    throw new Error("CAS password salt must be 16 bytes");
+  }
+  const prefix = options.prefix ?? randomCasString(64);
+  const iv = Buffer.from(options.iv ?? randomCasString(16), "utf8");
+  if (iv.length !== 16) {
+    throw new Error("CAS password IV must be 16 bytes");
+  }
+  const cipher = createCipheriv("aes-128-cbc", key, iv);
   return Buffer.concat([
-    cipher.update(password, "utf8"),
+    cipher.update(`${prefix}${password}`, "utf8"),
     cipher.final(),
   ]).toString("base64");
+}
+
+function randomCasString(length: number): string {
+  let value = "";
+  for (let index = 0; index < length; index += 1) {
+    value += CAS_RANDOM_CHARSET.charAt(randomInt(CAS_RANDOM_CHARSET.length));
+  }
+  return value;
 }
 
 const SCOPE_PATTERN = /^[A-Za-z0-9:_-]{1,120}$/;

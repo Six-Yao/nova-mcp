@@ -56,7 +56,7 @@ npm run mcp:register -- \
 | `NOVA_PUBLIC_BASE_URL` | 否 | 对外 origin，默认 `http://localhost:3000` |
 | `NOVA_LISTEN_HOST` / `NOVA_PORT` | 否 | 监听地址与端口 |
 | `NOVA_CAS_BASE_URL` | 否 | 默认 `https://authserver.nju.edu.cn` |
-| `NOVA_CAS_SERVICE_URL` | 否 | CAS service 参数，默认 `${base}/auth/cas/callback` |
+| `NOVA_CAS_SERVICE_URL` | 否 | CAS service 参数，默认 `${NOVA_CAS_BASE_URL}/authserver/a`（CAS 自带已注册服务） |
 | `NOVA_ASSERTION_ISSUER` | 否 | 断言 `iss`，默认 public base origin |
 | `NOVA_ACADEMIC_BASE_URL` | 否 | `academic` adapter 的可信上游 origin |
 | `NOVA_COOKIE_SECURE` | 否 | 门户 Cookie 是否要求 HTTPS |

@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
+import { createDecipheriv } from "node:crypto";
 import test from "node:test";
 import {
   createKeyRing,
   decryptSecret,
   deriveKey,
+  encryptCasPassword,
   encryptSecret,
   parseMasterKey,
   pkceChallenge,
@@ -14,6 +16,24 @@ import {
 const masterKey = Buffer.alloc(32, 7);
 const keyRing = createKeyRing(masterKey);
 const now = Math.floor(Date.now() / 1000);
+
+test("CAS password encryption prefixes 64 random characters", () => {
+  const salt = "0123456789abcdef";
+  const prefix = "a".repeat(64);
+  const iv = "0123456789abcdef";
+  const ciphertext = encryptCasPassword("secret", salt, { prefix, iv });
+  const decipher = createDecipheriv(
+    "aes-128-cbc",
+    Buffer.from(salt, "utf8"),
+    Buffer.from(iv, "utf8"),
+  );
+  const plaintext = Buffer.concat([
+    decipher.update(Buffer.from(ciphertext, "base64")),
+    decipher.final(),
+  ]).toString("utf8");
+  assert.equal(plaintext, `${prefix}secret`);
+  assert.throws(() => encryptCasPassword("secret", "short"), /16 bytes/);
+});
 
 test("HKDF derivation is deterministic and purpose-separated", () => {
   assert.deepEqual(deriveKey(masterKey, "a"), deriveKey(masterKey, "a"));
