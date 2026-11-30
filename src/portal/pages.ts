@@ -162,7 +162,7 @@ Authorization: Bearer &lt;X-Nova-Data-Token&gt;</pre>
 <h2>5. 当前数据接口</h2>
 <p>以下目录由当前注册的 adapter 生成；scope 是能力上限，子 MCP 在工具执行时按需选择 resource。</p>
 ${renderResourceTable(resources)}
-<p><code>term</code> 形如 <code>2026-2027-1</code>。课表来自 ehall「我的课表」。没有注册 resource 的 scope 不会出现在目录中。</p>
+<p><code>term</code> 可选，形如 <code>2026-2027-1</code>。课表来自 ehall「我的课表」。没有注册 resource 的 scope 不会出现在目录中。</p>
 <h3>academic/timetable</h3>
 <pre>{
   "schema": "nju.academic.timetable",
@@ -182,7 +182,20 @@ ${renderResourceTable(resources)}
     }]
   }
 }</pre>
-<p class="muted">字符串字段缺失时返回空串，数值字段缺失时为 <code>0</code>，<code>weeks</code> 缺失时为空数组。下游不要把空值当作真实排课。</p>`,
+<p class="muted">字符串字段缺失时返回空串，数值字段缺失时为 <code>0</code>，<code>weeks</code> 缺失时为空数组。同一课程有多个上课时段时会展开为多条 <code>courses</code>，<code>id</code> 不保证唯一；下游不要把空值当作真实排课。</p>
+<h2>6. 作为受管 MCP 接入</h2>
+<p>开发完成后，把以下信息交给 Nova 管理员注册。注册只写网关配置，不需要修改 Nova 代码。</p>
+<table><tr><th>参数</th><th>要求</th></tr>
+<tr><td><code>slug</code></td><td>稳定标识，匹配 <code>^[a-z0-9][a-z0-9-]{0,63}$</code>；对外路径为 <code>/mcp/&lt;slug&gt;</code>，全局唯一。</td></tr>
+<tr><td><code>name</code></td><td>用户可见名称。</td></tr>
+<tr><td><code>audience</code></td><td>身份断言的 <code>aud</code>，全局唯一；通常与 <code>slug</code> 相同。</td></tr>
+<tr><td><code>upstream_url</code></td><td>子 MCP 的 Streamable HTTP 地址，必须使用 HTTPS 且从 Nova 服务可达；不能是浏览器本地地址。</td></tr>
+<tr><td><code>allowed_scopes</code></td><td>该 MCP 可申请的数据能力上限，例如 <code>nju-academic:read</code>；只能使用已发布 resource 的 scope。</td></tr>
+<tr><td><code>description</code></td><td>目录中的功能摘要；工具 schema 由客户端连接 MCP 后获取。</td></tr>
+<tr><td><code>required_attributes</code></td><td>可选。身份属性白名单，例如 <code>{"affiliation":["student"]}</code>；省略表示只要求已登录。</td></tr>
+</table>
+<p>子 MCP 必须从 <code>X-Nova-Data-Token</code> 读取数据凭证，并在工具执行期间调用数据面；不要依赖客户端原始 <code>Authorization</code>、Cookie 或长期 token。</p>
+<p class="muted">注册前确认上游 <code>initialize</code> 和 <code>tools/list</code> 可用，且服务不记录或转发客户端凭据。注册完成后，客户端通过 <code>/mcp/&lt;slug&gt;</code> 连接并完成安装。</p>`,
     { title: "接入文档" },
   );
 }

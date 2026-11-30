@@ -92,6 +92,12 @@ test("docs page renders the adapter resource catalog", () => {
   assert.match(html, /academic\/timetable/);
   assert.match(html, /nju-academic:read/);
   assert.match(html, /nju\.academic\.timetable/);
+  assert.match(html, /term<\/code> 可选/);
+  assert.match(html, /id<\/code> 不保证唯一/);
+  assert.match(html, /作为受管 MCP 接入/);
+  assert.match(html, /upstream_url/);
+  assert.match(html, /allowed_scopes/);
+  assert.match(html, /X-Nova-Data-Token/);
   assert.match(html, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
   assert.doesNotMatch(html, /<script>alert\(1\)<\/script>/);
 });
