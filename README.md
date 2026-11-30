@@ -58,7 +58,8 @@ npm run mcp:register -- \
 | `NOVA_CAS_BASE_URL` | 否 | 默认 `https://authserver.nju.edu.cn` |
 | `NOVA_CAS_SERVICE_URL` | 否 | CAS service 参数，默认 `${NOVA_CAS_BASE_URL}/authserver/a`（CAS 自带已注册服务） |
 | `NOVA_ASSERTION_ISSUER` | 否 | 断言 `iss`，默认 public base origin |
-| `NOVA_ACADEMIC_BASE_URL` | 否 | `academic` adapter 的可信上游 origin |
+| `NOVA_ACADEMIC_BASE_URL` | 否 | `academic` adapter 的 ehallapp origin，例如 `https://ehallapp.nju.edu.cn` |
+| `NOVA_ACADEMIC_ROLE_ID` | 否 | ehall 课表角色；默认值随南大课表应用版本变化时可覆盖 |
 | `NOVA_COOKIE_SECURE` | 否 | 门户 Cookie 是否要求 HTTPS |
 
 `NOVA_MASTER_KEY` 不可更换：换 key 会导致已有 CASTGC、token/session 哈希和断言
@@ -80,5 +81,7 @@ npm run test:integration   # 需要 TEST_DATABASE_URL 指向一次性 PostgreSQL
 2. `docs/README.md`：文档索引、阅读路线和单一事实来源。
 3. `docs/architecture.md`：模块、依赖矩阵和能力边界。
 4. `docs/managed-mcp.md`：受管 MCP 的身份与代理契约。
-5. `docs/data-plane.md`：南大数据面契约。
-6. `docs/invariants.md`：安全底线。
+5. `docs/mcp-catalog.md`：主 MCP 的可用 MCP 目录契约。
+6. `docs/data-plane.md`：南大数据面契约。
+7. `docs/data-adapters.md`：数据源 adapter 接入规范。
+8. `docs/invariants.md`：安全底线。

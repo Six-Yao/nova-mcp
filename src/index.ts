@@ -53,10 +53,12 @@ function buildServices(config: AppConfig, store: Store, logger: Logger) {
     store,
     keyRing: config.keyRing,
     timeoutMs: config.cas.timeoutMs,
+    casBaseUrl: config.cas.baseUrl,
   });
   const registry = new DataRegistry([
     new AcademicAdapter({
       baseUrl: config.academic?.baseUrl ?? null,
+      roleId: config.academic?.roleId ?? "20230211151103310",
       sessions: sessionAccess,
     }),
   ]);

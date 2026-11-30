@@ -23,6 +23,7 @@ export interface AppConfig {
   };
   academic: {
     baseUrl: URL | null;
+    roleId: string;
   } | null;
 }
 
@@ -78,6 +79,11 @@ export function loadConfig(env: Env = process.env): AppConfig {
     "NOVA_CAS_SERVICE_URL",
   ).toString();
   const academicBase = env.NOVA_ACADEMIC_BASE_URL?.trim();
+  const academicRoleId =
+    env.NOVA_ACADEMIC_ROLE_ID?.trim() || "20230211151103310";
+  if (!/^\d{1,32}$/.test(academicRoleId)) {
+    throw new Error("NOVA_ACADEMIC_ROLE_ID must contain only digits");
+  }
   const assertionTtlSeconds = integer(env, "NOVA_ASSERTION_TTL_SECONDS", 300, 60, 3600);
   const dataTokenTtlSeconds = integer(env, "NOVA_DATA_TOKEN_TTL_SECONDS", 90, 60, 120);
   return {
@@ -139,7 +145,10 @@ export function loadConfig(env: Env = process.env): AppConfig {
       ),
     },
     academic: academicBase
-      ? { baseUrl: httpUrl(academicBase, "NOVA_ACADEMIC_BASE_URL") }
+      ? {
+          baseUrl: httpUrl(academicBase, "NOVA_ACADEMIC_BASE_URL"),
+          roleId: academicRoleId,
+        }
       : null,
   };
 }

@@ -140,10 +140,8 @@ Authorization: Bearer &lt;X-Nova-Data-Token&gt;</pre>
 <h2>5. 当前数据接口</h2>
 <table><tr><th>resource</th><th>scope</th><th>参数</th><th>schema</th></tr>
 <tr><td><code>academic/timetable</code></td><td><code>nju-academic:read</code></td><td><code>term</code> 可选</td><td><code>nju.academic.timetable</code> v1</td></tr>
-<tr><td><code>academic/exams</code></td><td><code>nju-academic:read</code></td><td><code>term</code> 可选</td><td><code>nju.academic.exams</code> v1</td></tr>
-<tr><td><code>academic/grades</code></td><td><code>nju-academic:read</code></td><td><code>term</code> 可选</td><td><code>nju.academic.grades</code> v1</td></tr>
 </table>
-<p><code>term</code> 形如 <code>2026-2027-1</code>。当前没有 <code>library</code> 或 <code>card</code> 数据接口；对应 scope 不代表已有 resource。</p>
+<p><code>term</code> 形如 <code>2026-2027-1</code>。课表来自 ehall「我的课表」。当前没有考试、成绩、<code>library</code> 或 <code>card</code> 数据接口；对应 scope 不代表已有 resource。</p>
 <h3>academic/timetable</h3>
 <pre>{
   "schema": "nju.academic.timetable",
@@ -163,42 +161,7 @@ Authorization: Bearer &lt;X-Nova-Data-Token&gt;</pre>
     }]
   }
 }</pre>
-<h3>academic/exams</h3>
-<pre>{
-  "schema": "nju.academic.exams",
-  "version": 1,
-  "resource": "nju://academic/exams?term=2026-2027-1",
-  "retrievedAt": "2026-11-30T02:00:00.000Z",
-  "data": {
-    "exams": [{
-      "courseId": "course-1",
-      "courseName": "示例课程",
-      "date": "2027-01-10",
-      "startTime": "09:00",
-      "endTime": "11:00",
-      "location": "示例楼 101",
-      "seat": "A-01"
-    }]
-  }
-}</pre>
-<h3>academic/grades</h3>
-<pre>{
-  "schema": "nju.academic.grades",
-  "version": 1,
-  "resource": "nju://academic/grades?term=2026-2027-1",
-  "retrievedAt": "2026-11-30T02:00:00.000Z",
-  "data": {
-    "grades": [{
-      "courseId": "course-1",
-      "courseName": "示例课程",
-      "credit": 3,
-      "score": 90,
-      "gradePoint": 4,
-      "term": "2026-2027-1"
-    }]
-  }
-}</pre>
-<p class="muted">字符串字段缺失时返回空串；成绩数值字段缺失时为 <code>null</code>；课表数值字段缺失时为 <code>0</code>。下游不要把空值当作真实数据。</p>`,
+<p class="muted">字符串字段缺失时返回空串，数值字段缺失时为 <code>0</code>，<code>weeks</code> 缺失时为空数组。下游不要把空值当作真实排课。</p>`,
     { title: "接入文档" },
   );
 }

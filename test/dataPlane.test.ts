@@ -261,24 +261,57 @@ test("data rejects an expired token", async () => {
   );
 });
 
-test("academic adapter normalizes timetable, exam and grade fields", async () => {
+test("academic adapter reads and normalizes an ehall timetable", async () => {
+  const requests: Array<{ url: URL; method: string }> = [];
   const adapter = new AcademicAdapter({
-    baseUrl: new URL("https://academic.example"),
+    baseUrl: new URL("https://ehallapp.example"),
+    roleId: "20230211151103310",
     sessions: {
       hasActive: async () => true,
-      withSession: async (_userId, origin, run) => {
-        assert.equal(origin, "https://academic.example");
+      withSession: async (_userId, origins, run) => {
+        assert.deepEqual(origins, ["https://ehallapp.example"]);
         return run({
-          fetch: async (input) => {
-            const path = new URL(input).pathname;
-            const payloads: Record<string, unknown> = {
-              "/api/timetable": {
-                courses: [{ name: "示例课程", weekday: "3", weeks: ["1", "2"] }],
-              },
-              "/api/exams": { exams: [{ courseName: "示例考试" }] },
-              "/api/grades": { grades: [{ courseName: "示例成绩", score: "90" }] },
-            };
-            return new Response(JSON.stringify(payloads[path]), { status: 200 });
+          fetch: async (input, init) => {
+            const url = new URL(input.toString());
+            const method = init?.method ?? "GET";
+            requests.push({ url, method });
+            if (url.pathname.endsWith("/index.do")) {
+              return new Response("<html></html>", { status: 200 });
+            }
+            if (url.pathname.includes("/changeAppRole/")) {
+              return new Response("{}", { status: 200 });
+            }
+            if (url.pathname.endsWith("/cxxskclb.do")) {
+              return new Response(
+                JSON.stringify({
+                  code: "0",
+                  datas: {
+                    cxxskclb: {
+                      totalSize: 2,
+                      rows: [
+                        {
+                          KCH: "00000000H",
+                          JXBID: "2026-2027-1-00000000H-001",
+                          KCM: "示例课程",
+                          SKJS: "示例教师",
+                          ZCXQJCDD:
+                            "周一 1-2节 1-4周 仙I-101,周三 3-4节 2-16周(双) 仙Ⅱ-303",
+                        },
+                        {
+                          KCH: "00000001H",
+                          JXBID: "2026-2027-1-00000001H-001",
+                          KCM: "另一门课",
+                          SKJS: "另一位教师",
+                          ZCXQJCDD: "周二 5节 1-3周,10-13周 教学楼 201",
+                        },
+                      ],
+                    },
+                  },
+                }),
+                { status: 200 },
+              );
+            }
+            throw new Error(`unexpected request ${method} ${url}`);
           },
         });
       },
@@ -292,52 +325,112 @@ test("academic adapter normalizes timetable, exam and grade fields", async () =>
       params: { term: "2026-2027-1" },
     }),
     {
-      courses: [{
-        id: "",
-        name: "示例课程",
-        teacher: "",
-        location: "",
-        weekday: 3,
-        startSection: 0,
-        endSection: 0,
-        weeks: [1, 2],
-      }],
+      courses: [
+        {
+          id: "2026-2027-1-00000000H-001",
+          name: "示例课程",
+          teacher: "示例教师",
+          location: "仙I-101",
+          weekday: 1,
+          startSection: 1,
+          endSection: 2,
+          weeks: [1, 2, 3, 4],
+        },
+        {
+          id: "2026-2027-1-00000000H-001",
+          name: "示例课程",
+          teacher: "示例教师",
+          location: "仙Ⅱ-303",
+          weekday: 3,
+          startSection: 3,
+          endSection: 4,
+          weeks: [2, 4, 6, 8, 10, 12, 14, 16],
+        },
+        {
+          id: "2026-2027-1-00000001H-001",
+          name: "另一门课",
+          teacher: "另一位教师",
+          location: "教学楼 201",
+          weekday: 2,
+          startSection: 5,
+          endSection: 5,
+          weeks: [1, 2, 3, 10, 11, 12, 13],
+        },
+      ],
     },
   );
+  assert.equal(
+    requests.some((request) => request.url.pathname.endsWith("/dqxnxq.do")),
+    false,
+  );
+  assert.equal(
+    requests.some(
+      (request) =>
+        request.method === "POST" &&
+        request.url.pathname.endsWith("/cxxskclb.do"),
+    ),
+    true,
+  );
+});
+
+test("academic adapter falls back to the current ehall term", async () => {
+  const adapter = new AcademicAdapter({
+    baseUrl: new URL("https://ehallapp.example"),
+    roleId: "20230211151103310",
+    sessions: {
+      hasActive: async () => true,
+      withSession: async (_userId, _origins, run) =>
+        run({
+          fetch: async (input, init) => {
+            const url = new URL(input.toString());
+            if (url.pathname.endsWith("/index.do")) {
+              return new Response("", { status: 200 });
+            }
+            if (url.pathname.includes("/changeAppRole/")) {
+              return new Response("", { status: 200 });
+            }
+            if (url.pathname.endsWith("/dqxnxq.do")) {
+              return new Response(
+                JSON.stringify({
+                  code: "0",
+                  datas: {
+                    dqxnxq: {
+                      rows: [{ DM: "2026-2027-2" }],
+                    },
+                  },
+                }),
+                { status: 200 },
+              );
+            }
+            if (url.pathname.endsWith("/cxxskclb.do")) {
+              assert.equal(init?.method, "POST");
+              assert.match(String(init?.body), /XNXQDM=2026-2027-2/);
+              return new Response(
+                JSON.stringify({
+                  code: "0",
+                  datas: {
+                    cxxskclb: {
+                      totalSize: 0,
+                      rows: [],
+                    },
+                  },
+                }),
+                { status: 200 },
+              );
+            }
+            throw new Error(`unexpected request ${url}`);
+          },
+        }),
+    },
+  });
+
   assert.deepEqual(
     await adapter.read({
       userId: installation.userId,
-      resource: "exams",
+      resource: "timetable",
       params: {},
     }),
-    {
-      exams: [{
-        courseId: "",
-        courseName: "示例考试",
-        date: "",
-        startTime: "",
-        endTime: "",
-        location: "",
-        seat: "",
-      }],
-    },
-  );
-  assert.deepEqual(
-    await adapter.read({
-      userId: installation.userId,
-      resource: "grades",
-      params: {},
-    }),
-    {
-      grades: [{
-        courseId: "",
-        courseName: "示例成绩",
-        credit: null,
-        score: 90,
-        gradePoint: null,
-        term: "",
-      }],
-    },
+    { courses: [] },
   );
 });
 

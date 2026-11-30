@@ -18,7 +18,19 @@ const REQUIRED_SECTIONS: Record<string, string[]> = {
     "## 安全与错误",
     "## 曾经否决的方案",
   ],
+  "mcp-catalog.md": [
+    "## 是什么",
+    "## 契约",
+    "## 安全与错误",
+    "## 曾经否决的方案",
+  ],
   "data-plane.md": [
+    "## 是什么",
+    "## 契约",
+    "## 安全与错误",
+    "## 曾经否决的方案",
+  ],
+  "data-adapters.md": [
     "## 是什么",
     "## 契约",
     "## 安全与错误",
@@ -40,7 +52,9 @@ const REQUIRED_SECTIONS: Record<string, string[]> = {
 const TITLES: Record<string, string> = {
   "architecture.md": "Architecture",
   "managed-mcp.md": "Managed MCP",
+  "mcp-catalog.md": "MCP Catalog",
   "data-plane.md": "Data Plane",
+  "data-adapters.md": "Data Adapters",
   "invariants.md": "Invariants",
 };
 

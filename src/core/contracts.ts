@@ -37,7 +37,7 @@ export interface NjuSessionAccess {
   hasActive(userId: string): Promise<boolean>;
   withSession<T>(
     userId: string,
-    allowedOrigin: string,
+    allowedOrigins: readonly string[],
     run: (handle: NjuSessionHandle) => Promise<T>,
   ): Promise<T>;
 }

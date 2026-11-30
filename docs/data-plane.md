@@ -40,9 +40,11 @@ Nova 的资源端点；Nova 用该用户的 active 南大会话取数，规范�
 当前不提供：
 
 - 不提供 `library` / `card` 适配器，也不承诺它们的上游接口。
+- 暂不发布 `academic/exams`、`academic/grades`；`nju-academic:read` 仍覆盖该域，
+  但发现端点只返回已实现的 `academic/timetable`。
 - 不做按 resource 单独申请 data token 的 token exchange。
 - 不把数据塞进身份断言，也不向第三方开放任意 URL 代理。
-- 不因文档存在就宣称上游数据已验证；academic 上游仍需实测。
+- 不因 scope 存在就宣称上游接口已实现；resource 以 adapter 注册表为准。
 
 ## 契约
 
@@ -56,7 +58,7 @@ Nova 的资源端点；Nova 用该用户的 active 南大会话取数，规范�
 5. 子 MCP 根据工具实际需要调用数据 resource；数据面逐请求校验 scope、安装和会话。
 
 scope 仍然是授权上限，不是调用清单。一个 MCP 声明 `nju-academic:read` 后，可以在
-需要时调用课表、考试或成绩中的任意一个，但不能越过安装范围调用其他数据域。
+需要时调用该域内已发布的 resource，但不能越过安装范围调用其他数据域。
 
 ### 端点
 
@@ -103,11 +105,10 @@ Authorization: Bearer <data token>
 | resource | scope | params | schema |
 | --- | --- | --- | --- |
 | `academic/timetable` | `nju-academic:read` | `term`（可选） | `nju.academic.timetable` v1 |
-| `academic/exams` | `nju-academic:read` | `term`（可选） | `nju.academic.exams` v1 |
-| `academic/grades` | `nju-academic:read` | `term`（可选） | `nju.academic.grades` v1 |
 
 `term` 必须形如 `2026-2027-1`，即 `YYYY-YYYY-1|2`。省略时由 adapter 决定默认学期。
 
+`academic/timetable` 从 ehall「我的课表」读取。`academic/exams`、`academic/grades`、
 `library` 和 `card` 当前没有 resource，也不会出现在 OAuth metadata 中。调用未注册的
 namespace/resource 返回 `RESOURCE_NOT_FOUND`。
 
@@ -132,36 +133,13 @@ namespace/resource 返回 `RESOURCE_NOT_FOUND`。
 }
 ```
 
-`academic/exams` 的 `data`：
-
-```json
-{
-  "exams": [{
-    "courseId": "course-1", "courseName": "示例课程",
-    "date": "2027-01-10", "startTime": "09:00", "endTime": "11:00",
-    "location": "示例楼 101", "seat": "A-01"
-  }]
-}
-```
-
-`academic/grades` 的 `data`：
-
-```json
-{
-  "grades": [{
-    "courseId": "course-1", "courseName": "示例课程",
-    "credit": 3, "score": 90, "gradePoint": 4, "term": "2026-2027-1"
-  }]
-}
-```
-
-字符串字段缺失时返回空串；成绩的 `credit`、`score`、`gradePoint` 缺失时为 `null`；
-课表的数值字段缺失时为 `0`。下游不要把空值当作真实成绩或真实排课。
+课表的字符串字段缺失时返回空串，数值字段缺失时为 `0`，`weeks` 缺失时为空数组。
+下游不要把空值当作真实排课。
 
 ### 命名
 
 - `namespace` 是数据源/领域，例如 `academic`。
-- `resource` 是领域内资源，例如 `timetable`、`exams`、`grades`。
+- `resource` 是领域内资源，例如 `timetable`。
 - `namespace` / `resource` 使用小写字母、数字和连字符；核心只做格式校验和注册表
   查找，不解释领域语义。
 - 规范 URI 是 `nju://<namespace>/<resource>?<params>`；HTTP 路径与它一一对应。
@@ -173,7 +151,7 @@ namespace/resource 返回 `RESOURCE_NOT_FOUND`。
 scope 按域，不按字段或功能：
 
 ```text
-nju-academic:read     课表、考试、成绩
+nju-academic:read     课表；后续考试、成绩复用该域 scope
 nju-library:read      借阅、馆藏（未提供）
 nju-card:read         一卡通余额、流水（未提供）
 ```
@@ -213,25 +191,9 @@ data token 也不能访问 `/mcp` 或 `/mcp/<slug>`。
 
 ### 适配器
 
-适配器是数据源的最小归属单元，不是每个功能一个：
-
-```text
-academic adapter
-  timetable -> nju-academic:read
-  exams     -> nju-academic:read
-  grades    -> nju-academic:read
-```
-
-适配器职责：
-
-1. 声明 `namespace`、resource、必需 scope、schema 版本和参数；
-2. 校验参数，拒绝未声明或越界输入；
-3. 通过 `NjuSessionAccess` 使用用户会话访问目标系统；
-4. 把原始页面/接口规范化成稳定 DTO，剥掉不必要字段；
-5. 返回 `UPSTREAM_UNAVAILABLE` 等稳定错误，不把原始错误或 URL 透给下游。
-
-适配器不负责用户认证、安装检查、token 验签、限流和审计；这些由数据面统一做。新增
-同一数据源的新查询只改适配器内部路由；新增数据源才加一个 adapter。
+适配器按数据源放在 `src/data/adapters/`，只负责 resource 声明、参数校验、取数和
+稳定 DTO 规范化。新增 resource 不改 HTTP 路由或 MCP 工具表；实现与测试规范见
+[`data-adapters.md`](./data-adapters.md)。
 
 ### 错误
 
