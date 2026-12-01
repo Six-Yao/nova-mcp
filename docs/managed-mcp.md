@@ -1,5 +1,5 @@
 ---
-date: 2026-11-30
+date: 2026-12-01
 status: current
 code:
   - src/mcp/proxy.ts
@@ -40,6 +40,17 @@ OAuth 令牌。它拿到的是“这个用户、这个 principal、这个 MCP、
 | `/mcp/<slug>` | 受管 MCP 代理入口 |
 | `/.well-known/nova-jwks.json` | Ed25519 公钥 |
 | `/.well-known/oauth-protected-resource` | OAuth 受保护资源元数据 |
+
+### 认证失败
+
+对 `POST /mcp` 和 `/mcp/<slug>`，缺失凭据或凭据失效必须返回 HTTP 401，并设置
+`WWW-Authenticate`，其中 `resource_metadata` 指向
+`/.well-known/oauth-protected-resource`。Bearer token 无效时同时带
+`error="invalid_token"`。
+
+401 是 MCP 客户端触发 OAuth 重新授权的协议信号；不能用 HTTP 200 的 JSON-RPC
+认证错误代替。`/mcp` 的 `initialize?session=1` 仍允许创建未绑定的 Agent 会话，是
+无凭据初始化的例外。
 
 访问 `/mcp/<slug>` 需要同时满足：
 

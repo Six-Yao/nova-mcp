@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import type { IncomingMessage } from "node:http";
 import test from "node:test";
 import {
+  AppError,
   createSilentLogger,
   loadConfig,
   type ManagedMcp,
@@ -141,6 +142,91 @@ test("MCP initialize with ?session=1 creates an Agent session", async () => {
   assert.equal(response.headers["mcp-session-id"], "nova_as_test");
   const body = response.json<{ result: { serverInfo: { name: string } } }>();
   assert.equal(body.result.serverInfo.name, "nova-mcp");
+});
+
+test("MCP initialize without credentials returns an OAuth challenge", async () => {
+  const response = await request(
+    serverUnderTest(),
+    "POST",
+    "/mcp",
+    { "content-type": "application/json" },
+    JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "initialize",
+      params: { clientInfo: { name: "test-agent" } },
+    }),
+  );
+  assert.equal(response.statusCode, 401);
+  assert.match(
+    String(response.headers["www-authenticate"]),
+    /^Bearer resource_metadata=/,
+  );
+  assert.match(
+    String(response.headers["www-authenticate"]),
+    /resource_metadata="https:\/\/nova\.example\/\.well-known\/oauth-protected-resource"/,
+  );
+  assert.doesNotMatch(String(response.headers["www-authenticate"]), /invalid_token/);
+});
+
+test("MCP rejects an invalid OAuth bearer with an OAuth challenge", async () => {
+  const response = await request(
+    serverUnderTest({
+      oauth: {
+        validateAccessToken: async () => {
+          throw new AppError("AUTH_REQUIRED", "OAuth token 无效或已过期。");
+        },
+      },
+    }),
+    "POST",
+    "/mcp",
+    {
+      authorization: "Bearer invalid",
+      "content-type": "application/json",
+    },
+    JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "tools/list",
+      params: {},
+    }),
+  );
+  assert.equal(response.statusCode, 401);
+  assert.match(String(response.headers["www-authenticate"]), /error="invalid_token"/);
+  assert.match(
+    String(response.headers["www-authenticate"]),
+    /oauth-protected-resource/,
+  );
+});
+
+test("managed MCP rejects an invalid OAuth bearer with an OAuth challenge", async () => {
+  const response = await request(
+    serverUnderTest({
+      oauth: {
+        validateAccessToken: async () => {
+          throw new AppError("AUTH_REQUIRED", "OAuth token 无效或已过期。");
+        },
+      },
+    }),
+    "POST",
+    "/mcp/calendar",
+    {
+      authorization: "Bearer invalid",
+      "content-type": "application/json",
+    },
+    JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "initialize",
+      params: {},
+    }),
+  );
+  assert.equal(response.statusCode, 401);
+  assert.match(String(response.headers["www-authenticate"]), /error="invalid_token"/);
+  assert.match(
+    String(response.headers["www-authenticate"]),
+    /oauth-protected-resource/,
+  );
 });
 
 test("managed MCP and data endpoints require credentials", async () => {

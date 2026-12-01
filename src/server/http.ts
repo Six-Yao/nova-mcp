@@ -851,6 +851,40 @@ function sendMcpError(
   );
 }
 
+function setMcpAuthChallenge(
+  options: ServerOptions,
+  response: ServerResponse,
+  invalidToken: boolean,
+): void {
+  if (response.headersSent) return;
+  const resourceMetadata = `${options.config.publicBaseUrl.origin}/.well-known/oauth-protected-resource`;
+  const error = invalidToken ? 'error="invalid_token", ' : "";
+  response.setHeader(
+    "WWW-Authenticate",
+    `Bearer ${error}resource_metadata="${resourceMetadata}"`,
+  );
+}
+
+function sendMcpAuthError(
+  options: ServerOptions,
+  response: ServerResponse,
+  id: unknown,
+  message: string,
+  invalidToken: boolean,
+): void {
+  setMcpAuthChallenge(options, response, invalidToken);
+  sendJson(
+    response,
+    401,
+    {
+      jsonrpc: "2.0",
+      id: id ?? null,
+      error: { code: -32001, message },
+    },
+    {},
+  );
+}
+
 async function handleSelfMcp(
   options: ServerOptions,
   request: IncomingMessage,
@@ -868,8 +902,11 @@ async function handleSelfMcp(
     initial = await resolveMcpAuth(options, request);
   } catch (error) {
     const appError = asAppError(error);
-    sendMcpError(response, null, -32001, appError.message, null);
-    return;
+    if (appError.code === "AUTH_REQUIRED") {
+      sendMcpAuthError(options, response, null, appError.message, true);
+      return;
+    }
+    throw error;
   }
   if (method === "DELETE") {
     if (initial.agentSessionId) await options.sessions.revokeAgentSession(initial.agentSessionId);
@@ -904,7 +941,13 @@ async function handleSelfMcp(
   if (methodName === "initialize") {
     if (!initial.viaBearer && !sessionToken) {
       if (url.searchParams.get("session") !== "1") {
-        sendMcpError(response, id, -32001, "需要 OAuth token 或 ?session=1。", null);
+        sendMcpAuthError(
+          options,
+          response,
+          id,
+          "需要 OAuth token 或 ?session=1。",
+          false,
+        );
         return;
       }
       const params = (message.params ?? {}) as Record<string, unknown>;
@@ -940,13 +983,13 @@ async function handleSelfMcp(
     return;
   }
 
+  if (!auth && !agentSessionId) {
+    sendMcpAuthError(options, response, id, "需要身份凭据。", false);
+    return;
+  }
   if (isNotification) {
     response.writeHead(202, mcpHeaders(sessionToken));
     response.end();
-    return;
-  }
-  if (!auth && !agentSessionId) {
-    sendMcpError(response, id, -32001, "需要身份凭据。", sessionToken);
     return;
   }
 
@@ -1014,14 +1057,17 @@ async function handleManagedMcp(
   slug: string,
 ): Promise<void> {
   const clientSessionToken = headerValue(request, "mcp-session-id");
-  const initial = await resolveMcpAuth(options, request);
-  if (!initial.auth) {
-    if (!response.headersSent) {
-      response.setHeader(
-        "WWW-Authenticate",
-        `Bearer resource_metadata="${options.config.publicBaseUrl.origin}/.well-known/oauth-protected-resource"`,
-      );
+  let initial: McpAuthState;
+  try {
+    initial = await resolveMcpAuth(options, request);
+  } catch (error) {
+    if (statusForError(error) === 401) {
+      setMcpAuthChallenge(options, response, true);
     }
+    throw error;
+  }
+  if (!initial.auth) {
+    setMcpAuthChallenge(options, response, false);
     throw new AppError("AUTH_REQUIRED", "需要 OAuth token 或已登录的 Agent 会话。");
   }
   try {
@@ -1033,10 +1079,7 @@ async function handleManagedMcp(
     });
   } catch (error) {
     if (statusForError(error) === 401 && !response.headersSent) {
-      response.setHeader(
-        "WWW-Authenticate",
-        `Bearer resource_metadata="${options.config.publicBaseUrl.origin}/.well-known/oauth-protected-resource"`,
-      );
+      setMcpAuthChallenge(options, response, true);
     }
     throw error;
   }

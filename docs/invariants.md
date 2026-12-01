@@ -1,5 +1,5 @@
 ---
-date: 2026-11-30
+date: 2026-12-01
 status: current
 code:
   - src/core/crypto.ts
@@ -121,6 +121,10 @@ code:
 3. 门户表单检查 `Origin` / `Sec-Fetch-Site`；跨站 POST 必须拒绝。
 4. HTML 输出必须经过 `escapeHtml`；CSP、`nosniff`、`DENY` 等安全头统一设置。
 5. 对外错误使用公开错误形状，不泄露 SQL、堆栈、上游 URL 或秘密。
+6. `/mcp` 和 `/mcp/<slug>` 缺失或失效凭据返回 HTTP 401，并带
+   `WWW-Authenticate` 的资源元数据；不能用 HTTP 200 的 JSON-RPC 认证错误代替，
+   否则 MCP 客户端不会触发 OAuth 重新授权。`initialize?session=1` 是 Agent 建连的
+   无凭据例外。
 
 ## 曾经否决的方案
 
