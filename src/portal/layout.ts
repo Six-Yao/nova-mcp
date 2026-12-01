@@ -1,4 +1,4 @@
-import { escapeHtml, type User } from "../core/api.js";
+import { escapeHtml, NOVA_VERSION, type User } from "../core/api.js";
 
 export interface PageUser {
   user: User;
@@ -86,6 +86,8 @@ button,a,select,input,summary{outline:none}
 .nav-links a{padding:7px 11px;border-radius:9px;color:var(--ink-soft);font-size:14px;font-weight:600}
 .nav-links a:hover{background:var(--surface-soft);text-decoration:none}
 .nav-links a.active{background:var(--brand-soft);color:var(--brand)}
+.nav-links a.external{display:inline-flex;align-items:center;gap:5px;color:var(--muted)}
+.nav-links a.external svg{width:13px;height:13px}
 .account-link{margin-left:auto;padding:7px 12px;border:1px solid var(--line-strong);border-radius:999px;color:var(--ink-soft);font-size:14px;font-weight:650}
 .account-link:hover{text-decoration:none;border-color:var(--brand);color:var(--brand)}
 main{max-width:var(--content-max);margin:0 auto;padding:48px var(--gutter) 88px}
@@ -240,6 +242,9 @@ tbody tr:hover{background:var(--surface-soft)}
 .error-page .lead{margin:16px auto 26px}
 footer{max-width:var(--content-max);margin:0 auto;padding:26px var(--gutter) 42px;border-top:1px solid var(--line);color:var(--muted);font-size:13px}
 footer a{color:var(--muted)}
+.footer-main{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
+.footer-links{display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+.footer-note{margin:12px 0 0;max-width:760px}
 @media (max-width:1080px){
   .docs-shell{grid-template-columns:190px minmax(0,1fr)}
   .docs-toc{display:none}
@@ -281,6 +286,9 @@ const BRAND_MARK = `<svg class="brand-mark" viewBox="0 0 32 32" fill="none" aria
 
 const HERO_MARK = `<svg class="hero-mark" viewBox="0 0 64 64" fill="none" aria-hidden="true"><rect x="4" y="4" width="56" height="56" rx="18" fill="currentColor" fill-opacity=".12"/><rect x="4" y="4" width="56" height="56" rx="18" stroke="currentColor" stroke-width="2"/><path d="M20 44V20l24 24V20" stroke="currentColor" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 
+const GITHUB_URL = "https://github.com/Six-Yao/nova-mcp";
+const EXTERNAL_ICON = `<svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M6 3h7v7M13 3 5.5 10.5M12 9v4H3V4h4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+
 export function brandMark(): string {
   return BRAND_MARK;
 }
@@ -305,6 +313,7 @@ export function layout(content: string, options: LayoutOptions): string {
   const nav = [
     user ? navLink("dashboard", "/dashboard", "控制台", active) : "",
     navLink("docs", "/docs", "接入文档", active),
+    `<a class="external" href="${GITHUB_URL}" target="_blank" rel="noopener noreferrer" aria-label="在 GitHub 查看 Nova">GitHub${EXTERNAL_ICON}</a>`,
   ].join("");
   const account =
     user || active === "login"
@@ -331,7 +340,17 @@ export function layout(content: string, options: LayoutOptions): string {
     </nav>
   </header>
   <main id="main"${mainClass ? ` class="${mainClass}"` : ""}>${content}</main>
-  <footer>Nova 只负责身份与会话代理。下游不会收到密码、CASTGC 或门户 Cookie。</footer>
+  <footer>
+    <div class="footer-main">
+      <span>Nova v${escapeHtml(NOVA_VERSION)}</span>
+      <nav class="footer-links" aria-label="页脚">
+        <a href="/docs">接入文档</a>
+        <a href="/docs/api">API</a>
+        <a href="${GITHUB_URL}" target="_blank" rel="noopener noreferrer">GitHub</a>
+      </nav>
+    </div>
+    <p class="footer-note">Nova 只负责身份与会话代理。下游不会收到密码、CASTGC 或门户 Cookie。</p>
+  </footer>
 </body>
 </html>`;
 }

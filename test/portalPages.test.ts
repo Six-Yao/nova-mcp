@@ -96,6 +96,8 @@ test("home routes app cards to details without install forms", () => {
   assert.doesNotMatch(html, /<script>alert\(1\)<\/script>/);
   assert.match(html, /https:\/\/nova\.example\/mcp/);
   assert.match(html, /href="\/docs\/quick-start"/);
+  assert.match(html, /https:\/\/github\.com\/Six-Yao\/nova-mcp/);
+  assert.match(html, /Nova v0\.1\.0/);
 });
 
 test("signed-in navigation does not duplicate the dashboard account link", () => {

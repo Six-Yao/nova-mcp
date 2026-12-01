@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import {
   AppError,
+  NOVA_VERSION,
   applySecurityHeaders,
   asAppError,
   bearerToken,
@@ -220,7 +221,7 @@ async function route(
   }
 
   if (url.pathname === "/healthz") {
-    sendJson(response, 200, { ok: true });
+    sendJson(response, 200, { ok: true, version: NOVA_VERSION });
     return;
   }
 
@@ -1105,7 +1106,7 @@ async function handleSelfMcp(
         result: {
           protocolVersion,
           capabilities: { tools: { listChanged: false } },
-          serverInfo: { name: "nova-mcp", version: "0.1.0" },
+          serverInfo: { name: "nova-mcp", version: NOVA_VERSION },
         },
       },
       mcpHeaders(sessionToken),

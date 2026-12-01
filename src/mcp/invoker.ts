@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import {
   AppError,
+  NOVA_VERSION,
   type AuthContext,
   type Logger,
   type ManagedMcp,
@@ -126,7 +127,7 @@ export class HttpManagedMcpToolInvoker implements ManagedMcpToolInvoker {
         params: {
           protocolVersion: PROTOCOL_VERSION,
           capabilities: {},
-          clientInfo: { name: "nova-mcp", version: "0.1.0" },
+          clientInfo: { name: "nova-mcp", version: NOVA_VERSION },
         },
       });
       session.sessionId = initialized.response.headers.get("mcp-session-id");

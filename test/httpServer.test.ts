@@ -3,6 +3,7 @@ import type { IncomingMessage } from "node:http";
 import test from "node:test";
 import {
   AppError,
+  NOVA_VERSION,
   createSilentLogger,
   loadConfig,
   type ManagedMcp,
@@ -130,6 +131,12 @@ test("home page escapes managed MCP content", async () => {
   assert.doesNotMatch(response.body(), /<script>alert\(1\)<\/script>/);
 });
 
+test("health check reports the current Nova version", async () => {
+  const response = await request(serverUnderTest(), "GET", "/healthz");
+  assert.equal(response.statusCode, 200);
+  assert.deepEqual(response.json(), { ok: true, version: NOVA_VERSION });
+});
+
 test("MCP initialize with ?session=1 creates an Agent session", async () => {
   const response = await request(
     serverUnderTest(),
@@ -145,8 +152,11 @@ test("MCP initialize with ?session=1 creates an Agent session", async () => {
   );
   assert.equal(response.statusCode, 200);
   assert.equal(response.headers["mcp-session-id"], "nova_as_test");
-  const body = response.json<{ result: { serverInfo: { name: string } } }>();
+  const body = response.json<{
+    result: { serverInfo: { name: string; version: string } };
+  }>();
   assert.equal(body.result.serverInfo.name, "nova-mcp");
+  assert.equal(body.result.serverInfo.version, NOVA_VERSION);
 });
 
 test("MCP initialize without credentials returns an OAuth challenge", async () => {

@@ -4,6 +4,11 @@ Nova 是南京大学统一身份认证的 MCP 网关。它把 CAS 登录、会�
 Agent 会话、受管 MCP 代理和数据面封装成一个可部署服务，让第三方 MCP 在用户授权下
 访问南大身份与数据，同时永远不接触密码、CASTGC 或门户 Cookie。
 
+当前版本：`0.1.0`
+
+门户：<https://mcp.njunova.com> · 文档：<https://mcp.njunova.com/docs> ·
+源码：[Six-Yao/nova-mcp](https://github.com/Six-Yao/nova-mcp)
+
 ## 快速开始
 
 1. 准备 PostgreSQL 和一个至少 32 字节的 `NOVA_MASTER_KEY`。

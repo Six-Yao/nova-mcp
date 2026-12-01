@@ -9,6 +9,7 @@ code:
   - src/portal/pages/dashboard.ts
   - src/portal/pages/docs.ts
   - src/portal/pages/auth.ts
+  - src/core/version.ts
   - src/server/http.ts
   - test/portalPages.test.ts
   - test/httpServer.test.ts
@@ -109,6 +110,8 @@ scope。应用 slug 只作为 `/apps/<slug>` 的路由标识出现；表单需�
 - 全局使用 Nova 的单一强调色。正文、次要文本、背景和分隔线使用中性色阶。
 - 顶栏高度克制，只保留品牌、主导航和未登录时的登录入口，底部使用一条浅分隔线。
   登录后不再重复放置指向控制台的账户入口。
+- 顶栏提供指向公开仓库的 GitHub 外部链接；页脚展示当前 `NOVA_VERSION`、接入文档、
+  API 概览和 GitHub。版本号读取 `package.json`，不在页面里重复硬编码。
 - 顶栏、正文和页脚共享同一内容宽度和水平留白。首页、控制台和文档页的主内容左边缘
   必须落在同一条轴上；文档侧栏可以占用正文左侧，但不能改变外壳宽度。
 - 首页 Hero 居中展示品牌标记、标题、说明、主次动作和一条配置示例。Hero 不承载安装表单，
