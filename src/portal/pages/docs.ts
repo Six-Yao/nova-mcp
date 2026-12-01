@@ -96,6 +96,7 @@ function apiResourceMeta(resource: DataResourceDescriptor): DocsPageMeta {
     ...apiResourcePage(resource),
     toc: [
       { id: "request", title: "请求" },
+      { id: "schema", title: "数据结构" },
       { id: "envelope", title: "响应信封" },
     ],
   };
@@ -410,6 +411,20 @@ function apiMeta(resource: DataResourceDescriptor): string {
 </dl>`;
 }
 
+function schemaTable(resource: DataResourceDescriptor): string {
+  if (resource.schemaFields.length === 0) {
+    return `<p class="empty-hint">当前 schema 没有字段说明。</p>`;
+  }
+  return dataTable(
+    ["字段", "类型", "说明"],
+    resource.schemaFields.map((field) => [
+      `<code>data.${escapeHtml(field.path)}</code>`,
+      `<code>${escapeHtml(field.type)}</code>`,
+      escapeHtml(field.description),
+    ]),
+  );
+}
+
 export function renderDocsApi(input: DocsPageInput): string {
   const resources =
     input.resources.length === 0
@@ -425,7 +440,7 @@ export function renderDocsApi(input: DocsPageInput): string {
     `${docsSection(
       "overview",
       "概览",
-      `<p>API 按资源分页。每个页面列出请求路径、参数、schema 和响应信封；未注册的 resource 不会出现在这里。</p>`,
+      `<p>API 按资源分页。每个页面列出请求路径、参数、字段结构和响应信封；未注册的 resource 不会出现在这里。</p>`,
     )}
 ${docsSection(
   "resources",
@@ -480,9 +495,14 @@ export function renderDocsApiResource(
       `<p>使用 data token 调用；参数必须与注册表声明一致，未声明的参数会被拒绝。</p>${apiMeta(resource)}`,
     )}
 ${docsSection(
+  "schema",
+  "数据结构",
+  `<p><code>${escapeHtml(resource.schema)}</code> v${escapeHtml(String(resource.version))} 定义 <code>data</code> 的以下字段。</p>${schemaTable(resource)}`,
+)}
+${docsSection(
   "envelope",
   "响应信封",
-  `${codeBlock(envelope, "JSON")}<p>示例中的 <code>data</code> 展示该资源的实际字段结构；字段类型和默认值由 <code>${escapeHtml(resource.schema)}</code> v${escapeHtml(String(resource.version))} 定义。</p>`,
+  `${codeBlock(envelope, "JSON")}<p>以下示例展示完整响应；<code>data</code> 的字段含义见上方数据结构。</p>`,
     )}`,
     input,
     page,

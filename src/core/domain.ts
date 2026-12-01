@@ -181,6 +181,13 @@ export interface DataResourceDescriptor {
   params: string[];
   description: string;
   dataExample: unknown;
+  schemaFields: readonly DataSchemaField[];
+}
+
+export interface DataSchemaField {
+  path: string;
+  type: string;
+  description: string;
 }
 
 export interface DataEnvelope<T = unknown> {

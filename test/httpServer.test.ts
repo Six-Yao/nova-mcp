@@ -576,6 +576,7 @@ test("documentation routes render separate task pages", async () => {
         params: ["term"],
         description: "课程表",
         dataExample: { courses: [] },
+        schemaFields: [],
       }],
     },
   });

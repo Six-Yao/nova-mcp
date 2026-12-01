@@ -54,6 +54,53 @@ export const RESOURCES: readonly DataResourceDescriptor[] = [
         },
       ],
     },
+    schemaFields: [
+      {
+        path: "courses[]",
+        type: "object[]",
+        description: "课程的上课时段列表；同一课程有多个时段时会展开成多条记录。",
+      },
+      {
+        path: "courses[].id",
+        type: "string",
+        description: "教学班或课程标识；可能为空，且不保证唯一。",
+      },
+      {
+        path: "courses[].name",
+        type: "string",
+        description: "课程名称；缺失时为空串。",
+      },
+      {
+        path: "courses[].teacher",
+        type: "string",
+        description: "授课教师；缺失时为空串。",
+      },
+      {
+        path: "courses[].location",
+        type: "string",
+        description: "上课地点；缺失时为空串。",
+      },
+      {
+        path: "courses[].weekday",
+        type: "integer",
+        description: "星期，1 表示周一，7 表示周日；0 表示无法解析。",
+      },
+      {
+        path: "courses[].startSection",
+        type: "integer",
+        description: "起始节次；0 表示无法解析。",
+      },
+      {
+        path: "courses[].endSection",
+        type: "integer",
+        description: "结束节次；0 表示无法解析。",
+      },
+      {
+        path: "courses[].weeks",
+        type: "integer[]",
+        description: "上课周次列表；无法解析时为空数组。",
+      },
+    ],
   },
 ];
 

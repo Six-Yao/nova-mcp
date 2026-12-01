@@ -77,6 +77,10 @@ const resources: DataResourceDescriptor[] = [{
       endSection: 2,
     }],
   },
+  schemaFields: [
+    { path: "courses[]", type: "object[]", description: "课程时段列表" },
+    { path: "courses[].weeks", type: "integer[]", description: "上课周次列表" },
+  ],
 }];
 
 function visibleText(html: string): string {
@@ -318,6 +322,9 @@ test("each API resource has its own reference page", () => {
   assert.match(html, /nju-academic:read/);
   assert.match(html, /nju\.academic\.timetable/);
   assert.match(html, /nju:\/\/academic\/timetable/);
+  assert.match(html, /数据结构/);
+  assert.match(html, /data\.courses\[\]\.weeks/);
+  assert.match(html, /上课周次列表/);
   assert.match(html, /示例课程/);
   assert.match(html, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
   assert.doesNotMatch(html, /<script>alert\(1\)<\/script>/);

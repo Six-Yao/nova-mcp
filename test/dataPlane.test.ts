@@ -31,6 +31,7 @@ const adapter: DataAdapter = {
       params: ["term"],
       description: "测试资源",
       dataExample: { items: [] },
+      schemaFields: [],
     },
   ],
   async read(context) {
