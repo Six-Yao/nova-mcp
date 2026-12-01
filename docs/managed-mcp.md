@@ -30,12 +30,17 @@ OAuth 令牌。它拿到的是“这个用户、这个 principal、这个 MCP、
 
 ### 端点
 
+门户信息架构、安装入口和视觉规则见 [`portal-ui.md`](./portal-ui.md)；
+下表描述当前实现。
+
 | 路径 | 用途 |
 | --- | --- |
-| `/` | 公开目录：已发布 MCP、安装入口、开发者文档入口 |
-| `/docs` | 下游接入文档 |
-| `/apps/<slug>` | 登录后按 Agent / OAuth 客户端安装或卸载 |
-| `/dashboard` | 登录态、已安装 MCP、退出 |
+| `/` | 公开目录：已发布 MCP 和应用详情入口，不提交安装 |
+| `/docs`、`/docs/*` | 下游接入文档 |
+| `/apps/<slug>` | 登录后的应用详情和当前连接，只读 |
+| `/dashboard` | 控制台：账户、已安装 MCP、可安装 MCP、OAuth 授权 |
+| `/dashboard/install`、`/dashboard/uninstall` | 安装和卸载受管 MCP |
+| `/oauth/authorize`、`/oauth/clients/revoke` | OAuth 授权确认和单客户端撤销 |
 | `/mcp` | Nova 自身的 MCP（身份工具及受管 MCP 目录、安装和路由工具） |
 | `/mcp/<slug>` | 受管 MCP 代理入口 |
 | `/.well-known/nova-jwks.json` | Ed25519 公钥 |

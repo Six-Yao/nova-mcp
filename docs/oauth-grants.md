@@ -8,7 +8,8 @@ code:
   - src/persistence/store.ts
   - src/oauth/service.ts
   - src/auth/sessionService.ts
-  - src/portal/pages.ts
+  - src/portal/pages/dashboard.ts
+  - src/portal/pages/auth.ts
   - src/server/http.ts
 ---
 

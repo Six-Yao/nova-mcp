@@ -60,11 +60,16 @@ function serverUnderTest(overrides: {
       clientName: "test",
       context: null,
     }),
+    listInstallations: async () => [],
+    listAvailableManagedMcpsForUser: async () => [],
+    listAgents: async () => [],
     ...overrides.sessions,
   } as unknown as SessionService;
   const oauth = {
     metadata: () => ({ issuer: "https://nova.example" }),
     protectedResourceMetadata: () => ({ resource: "https://nova.example/mcp" }),
+    listClientGrantsForUser: async () => [],
+    authorizedScopes: async () => [],
     validateAccessToken: async () => {
       throw new Error("unused");
     },
@@ -408,7 +413,7 @@ test("OAuth client revocation clears only the current user's client", async () =
   );
 
   assert.equal(response.statusCode, 303);
-  assert.equal(response.headers.location, "/dashboard?ok=revoked");
+  assert.equal(response.headers.location, "/dashboard?ok=revoked#oauth");
   assert.deepEqual(revoked, {
     userId: user.id,
     clientId: "nova_client_test",
@@ -443,7 +448,7 @@ test("OAuth client revocation rejects a malformed client id", async () => {
   assert.equal(response.json<{ error: { code: string } }>().error.code, "INVALID_INPUT");
 });
 
-test("OAuth app install grants only scopes already authorized for the client", async () => {
+test("dashboard install grants only scopes already authorized for the client", async () => {
   let installed: Parameters<SessionService["installManagedMcp"]>[0] | null = null;
   const academic = {
     ...mcp("Academic"),
@@ -471,23 +476,130 @@ test("OAuth app install grants only scopes already authorized for the client", a
   const response = await request(
     server,
     "POST",
-    "/apps/calendar",
+    "/dashboard/install",
     {
       cookie,
       origin: "https://nova.example",
       "content-type": "application/x-www-form-urlencoded",
     },
     new URLSearchParams({
-      action: "install",
+      slug: "calendar",
       principal: "oauth_client:client-1",
     }).toString(),
   );
 
   assert.equal(response.statusCode, 303);
+  assert.equal(response.headers.location, "/dashboard?ok=installed#installed");
   assert.deepEqual(installed, {
     userId: user.id,
     principal: { kind: "oauth_client", id: "client-1" },
     slug: "calendar",
     scopes: ["nju-library:read"],
   });
+});
+
+test("dashboard uninstall receives the hidden principal", async () => {
+  let removed: Parameters<SessionService["uninstallManagedMcp"]>[0] | null = null;
+  const server = serverUnderTest({
+    sessions: {
+      getUser: async () => user,
+      hasActiveSession: async () => true,
+      uninstallManagedMcp: async (input) => {
+        removed = input;
+        return true;
+      },
+    },
+  });
+  const cfg = config();
+  const cookie = `nova_portal=${new PortalCookieCodec(
+    cfg.keyRing.cookieHmac,
+    clock,
+  ).encode(user.id, 3600)}`;
+  const response = await request(
+    server,
+    "POST",
+    "/dashboard/uninstall",
+    {
+      cookie,
+      origin: "https://nova.example",
+      "content-type": "application/x-www-form-urlencoded",
+    },
+    new URLSearchParams({
+      slug: "calendar",
+      principal: "agent:agent-1",
+    }).toString(),
+  );
+
+  assert.equal(response.statusCode, 303);
+  assert.equal(response.headers.location, "/dashboard?ok=uninstalled#installed");
+  assert.deepEqual(removed, {
+    userId: user.id,
+    principal: { kind: "agent", id: "agent-1" },
+    slug: "calendar",
+  });
+});
+
+test("dashboard installs reject cross-site posts", async () => {
+  const response = await request(
+    serverUnderTest(),
+    "POST",
+    "/dashboard/install",
+    {
+      origin: "https://evil.example",
+      "content-type": "application/x-www-form-urlencoded",
+    },
+    "slug=calendar&principal=agent:test",
+  );
+
+  assert.equal(response.statusCode, 403);
+});
+
+test("documentation routes render separate task pages", async () => {
+  const server = serverUnderTest({
+    data: {
+      catalog: () => [{
+        namespace: "academic",
+        resource: "timetable",
+        schema: "nju.academic.timetable",
+        version: 1,
+        scope: "nju-academic:read",
+        params: ["term"],
+        description: "课程表",
+      }],
+    },
+  });
+  const quickStart = await request(server, "GET", "/docs/quick-start");
+  assert.equal(quickStart.statusCode, 200);
+  assert.match(quickStart.body(), /完成 OAuth 授权/);
+  assert.match(quickStart.body(), /\/dashboard/);
+
+  const data = await request(server, "GET", "/docs/data");
+  assert.equal(data.statusCode, 200);
+  assert.match(data.body(), /academic\/timetable/);
+  assert.match(data.body(), /SCOPE_REQUIRED/);
+});
+
+test("application detail is read-only", async () => {
+  const server = serverUnderTest({
+    sessions: {
+      getUser: async () => user,
+      hasActiveSession: async () => true,
+      getManagedMcpBySlug: async () => mcp("Academic"),
+    },
+  });
+  const cfg = config();
+  const cookie = `nova_portal=${new PortalCookieCodec(
+    cfg.keyRing.cookieHmac,
+    clock,
+  ).encode(user.id, 3600)}`;
+  const response = await request(
+    server,
+    "GET",
+    "/apps/calendar",
+    { cookie },
+  );
+
+  assert.equal(response.statusCode, 200);
+  assert.doesNotMatch(response.body(), /<form\b/);
+  assert.match(response.body(), /前往控制台管理/);
 });

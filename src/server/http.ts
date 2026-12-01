@@ -5,7 +5,6 @@ import {
   applySecurityHeaders,
   asAppError,
   bearerToken,
-  escapeHtml,
   headerValue,
   isSameOriginRequest,
   parseCookies,
@@ -33,11 +32,15 @@ import {
 } from "../oauth/api.js";
 import {
   PortalCookieCodec,
-  layout,
   renderApp,
   renderConsent,
   renderDashboard,
-  renderDocs,
+  renderDocsData,
+  renderDocsIdentity,
+  renderDocsOverview,
+  renderDocsQuickStart,
+  renderDocsRegistration,
+  renderErrorPage,
   renderHome,
   renderLogin,
   type PageUser,
@@ -77,13 +80,6 @@ function decodePathSegment(value: string): string {
   } catch {
     throw new AppError("NOT_FOUND", "路径不存在。");
   }
-}
-
-function errorPage(status: number, message: string): string {
-  return layout(
-    `<h1>${status}</h1><p class="lead">${escapeHtml(message)}</p><p><a href="/">返回首页</a></p>`,
-    { title: String(status) },
-  );
 }
 
 function safeReturnTo(value: string | null | undefined, origin: string): string {
@@ -252,18 +248,38 @@ async function route(
   if (method === "GET" && url.pathname === "/") {
     const current = await currentBrowser(options, request);
     const mcps = await options.sessions.listPublishedManagedMcps();
-    sendHtml(response, 200, renderHome(mcps, current?.page ?? null));
-    return;
-  }
-  if (method === "GET" && url.pathname === "/docs") {
     sendHtml(
       response,
       200,
-      renderDocs(
-        options.config.publicBaseUrl.toString().replace(/\/$/, ""),
-        options.data.catalog(),
-      ),
+      renderHome({
+        mcps,
+        user: current?.page ?? null,
+        baseUrl: options.config.publicBaseUrl.toString(),
+      }),
     );
+    return;
+  }
+  if (method === "GET" && (url.pathname === "/docs" || url.pathname.startsWith("/docs/"))) {
+    const current = await currentBrowser(options, request);
+    const docsInput = {
+      baseUrl: options.config.publicBaseUrl.toString().replace(/\/$/, ""),
+      resources: options.data.catalog(),
+      user: current?.page ?? null,
+    };
+    const page =
+      url.pathname === "/docs"
+        ? renderDocsOverview(docsInput)
+        : url.pathname === "/docs/quick-start"
+          ? renderDocsQuickStart(docsInput)
+          : url.pathname === "/docs/identity"
+            ? renderDocsIdentity(docsInput)
+            : url.pathname === "/docs/data"
+              ? renderDocsData(docsInput)
+              : url.pathname === "/docs/registration"
+                ? renderDocsRegistration(docsInput)
+                : null;
+    if (!page) throw new AppError("NOT_FOUND", "文档页面不存在。");
+    sendHtml(response, 200, page);
     return;
   }
   if (method === "GET" && url.pathname === "/login") {
@@ -402,31 +418,21 @@ async function route(
       redirect(response, `/login?returnTo=${encodeURIComponent("/dashboard")}`);
       return;
     }
-    const [installations, agents, clients] = await Promise.all([
-      options.sessions.listInstallations(current.page.user.id),
-      options.sessions.listAgents(current.page.user.id),
-      options.oauth.listClientGrantsForUser(current.page.user.id),
-    ]);
-    const message =
-      url.searchParams.get("ok") === "revoked"
-        ? "授权已撤销。"
-        : undefined;
-    sendHtml(
-      response,
-      200,
-      renderDashboard({
-        user: current.page,
-        installations,
-        agents,
-        clients,
-        message,
-      }),
-    );
+    const result = dashboardResult(url.searchParams.get("ok"));
+    await sendDashboard(options, response, current.page, 200, result);
+    return;
+  }
+  if (method === "POST" && url.pathname === "/dashboard/install") {
+    await handleDashboardInstall(options, request, response);
+    return;
+  }
+  if (method === "POST" && url.pathname === "/dashboard/uninstall") {
+    await handleDashboardUninstall(options, request, response);
     return;
   }
 
   const appMatch = /^\/apps\/([^/]+)$/.exec(url.pathname);
-  if (appMatch?.[1]) {
+  if (method === "GET" && appMatch?.[1]) {
     const slug = decodePathSegment(appMatch[1]);
     const current = await currentBrowser(options, request);
     if (!current) {
@@ -438,108 +444,26 @@ async function route(
     }
     const mcp = await options.sessions.getManagedMcpBySlug(slug);
     if (!mcp || mcp.status !== "published") {
-      sendHtml(response, 404, errorPage(404, "MCP 不存在。"));
+      sendHtml(response, 404, renderErrorPage({ status: 404, message: "MCP 不存在。" }));
       return;
     }
-    if (method === "GET") {
-      const [installations, agents, clients] = await Promise.all([
-        options.sessions.listInstallations(current.page.user.id),
-        options.sessions.listAgents(current.page.user.id),
-        options.oauth.listClientGrantsForUser(current.page.user.id),
-      ]);
-      const ok = url.searchParams.get("ok");
-      const message =
-        ok === "installed"
-          ? "安装已更新。"
-          : ok === "uninstalled"
-            ? "安装已撤销。"
-            : undefined;
-      sendHtml(
-        response,
-        200,
-        renderApp({
-          user: current.page,
-          mcp,
-          agents,
-          clients,
-          installations,
-          message,
-        }),
-      );
-      return;
-    }
-    if (method === "POST") {
-      if (!isSameOriginRequest(request, options.config.publicBaseUrl.origin)) {
-        throw new AppError("ACCESS_DENIED", "跨站安装请求已拒绝。");
-      }
-      if (!current.page.njuSessionActive) {
-        redirect(
-          response,
-          `/login?returnTo=${encodeURIComponent(`${url.pathname}${url.search}`)}`,
-        );
-        return;
-      }
-      const form = await readForm(request);
-      const action = form.get("action");
-      try {
-        if (action === "install") {
-          const principal = parsePrincipal(form.get("principal"));
-          let scopes = mcp.allowedScopes;
-          if (principal.kind === "oauth_client") {
-            const granted = new Set(
-              await options.oauth.authorizedScopes(
-                current.page.user.id,
-                principal.id,
-              ),
-            );
-            scopes = mcp.allowedScopes.filter((scope) => granted.has(scope));
-          }
-          await options.sessions.installManagedMcp({
-            userId: current.page.user.id,
-            principal,
-            slug,
-            scopes,
-          });
-          redirect(response, `/apps/${encodeURIComponent(slug)}?ok=installed`);
-          return;
-        }
-        if (action === "uninstall") {
-          const kind = form.get("principalKind");
-          const id = form.get("principalId");
-          if (kind !== "agent" && kind !== "oauth_client") {
-            throw new AppError("INVALID_INPUT", "principal 格式不正确。");
-          }
-          await options.sessions.uninstallManagedMcp({
-            userId: current.page.user.id,
-            principal: { kind, id: id ?? "" },
-            slug,
-          });
-          redirect(response, `/apps/${encodeURIComponent(slug)}?ok=uninstalled`);
-          return;
-        }
-        throw new AppError("INVALID_INPUT", "未知操作。");
-      } catch (error) {
-        const appError = asAppError(error);
-        const [installations, agents, clients] = await Promise.all([
-          options.sessions.listInstallations(current.page.user.id),
-          options.sessions.listAgents(current.page.user.id),
-          options.oauth.listClientGrantsForUser(current.page.user.id),
-        ]);
-        sendHtml(
-          response,
-          appError.status,
-          renderApp({
-            user: current.page,
-            mcp,
-            agents,
-            clients,
-            installations,
-            message: appError.expose ? appError.message : "操作失败。",
-          }),
-        );
-      }
-      return;
-    }
+    const [installations, agents, clients] = await Promise.all([
+      options.sessions.listInstallations(current.page.user.id),
+      options.sessions.listAgents(current.page.user.id),
+      options.oauth.listClientGrantsForUser(current.page.user.id),
+    ]);
+    sendHtml(
+      response,
+      200,
+      renderApp({
+        user: current.page,
+        mcp,
+        agents,
+        clients,
+        installations,
+      }),
+    );
+    return;
   }
 
   if (url.pathname === "/oauth/authorize" && (method === "GET" || method === "POST")) {
@@ -600,6 +524,140 @@ async function route(
   throw new AppError("NOT_FOUND", "页面不存在。");
 }
 
+interface DashboardResult {
+  message?: string;
+  messageTone?: "info" | "ok" | "warn" | "error";
+}
+
+function dashboardResult(ok: string | null): DashboardResult {
+  if (ok === "installed") {
+    return { message: "连接已更新。", messageTone: "ok" };
+  }
+  if (ok === "uninstalled") {
+    return { message: "连接已撤销。", messageTone: "ok" };
+  }
+  if (ok === "revoked") {
+    return { message: "授权已撤销。", messageTone: "ok" };
+  }
+  return {};
+}
+
+async function sendDashboard(
+  options: ServerOptions,
+  response: ServerResponse,
+  user: PageUser,
+  status: number,
+  result: DashboardResult = {},
+): Promise<void> {
+  const [installations, availableMcps, agents, clients] = await Promise.all([
+    options.sessions.listInstallations(user.user.id),
+    options.sessions.listAvailableManagedMcpsForUser(user.user.id),
+    options.sessions.listAgents(user.user.id),
+    options.oauth.listClientGrantsForUser(user.user.id),
+  ]);
+  sendHtml(
+    response,
+    status,
+    renderDashboard({
+      user,
+      installations,
+      availableMcps,
+      agents,
+      clients,
+      ...result,
+    }),
+  );
+}
+
+async function browserWriteUser(
+  options: ServerOptions,
+  request: IncomingMessage,
+  response: ServerResponse,
+): Promise<PageUser | null> {
+  const current = await currentBrowser(options, request);
+  if (!current || !current.page.njuSessionActive) {
+    redirect(
+      response,
+      `/login?returnTo=${encodeURIComponent("/dashboard")}`,
+    );
+    return null;
+  }
+  return current.page;
+}
+
+async function handleDashboardInstall(
+  options: ServerOptions,
+  request: IncomingMessage,
+  response: ServerResponse,
+): Promise<void> {
+  if (!isSameOriginRequest(request, options.config.publicBaseUrl.origin)) {
+    throw new AppError("ACCESS_DENIED", "跨站安装请求已拒绝。");
+  }
+  const user = await browserWriteUser(options, request, response);
+  if (!user) return;
+  try {
+    const form = await readForm(request);
+    const slug = (form.get("slug") ?? "").trim();
+    if (!slug) throw new AppError("INVALID_INPUT", "缺少 MCP。");
+    const principal = parsePrincipal(form.get("principal"));
+    const mcp = await options.sessions.getManagedMcpBySlug(slug);
+    if (!mcp || mcp.status !== "published") {
+      throw new AppError("NOT_FOUND", "MCP 不存在。");
+    }
+    let scopes = mcp.allowedScopes;
+    if (principal.kind === "oauth_client") {
+      const granted = new Set(
+        await options.oauth.authorizedScopes(user.user.id, principal.id),
+      );
+      scopes = mcp.allowedScopes.filter((scope) => granted.has(scope));
+    }
+    await options.sessions.installManagedMcp({
+      userId: user.user.id,
+      principal,
+      slug,
+      scopes,
+    });
+    redirect(response, "/dashboard?ok=installed#installed");
+  } catch (error) {
+    const appError = asAppError(error);
+    await sendDashboard(options, response, user, appError.status, {
+      message: appError.expose ? appError.message : "安装失败。",
+      messageTone: "error",
+    });
+  }
+}
+
+async function handleDashboardUninstall(
+  options: ServerOptions,
+  request: IncomingMessage,
+  response: ServerResponse,
+): Promise<void> {
+  if (!isSameOriginRequest(request, options.config.publicBaseUrl.origin)) {
+    throw new AppError("ACCESS_DENIED", "跨站卸载请求已拒绝。");
+  }
+  const user = await browserWriteUser(options, request, response);
+  if (!user) return;
+  try {
+    const form = await readForm(request);
+    const slug = (form.get("slug") ?? "").trim();
+    if (!slug) throw new AppError("INVALID_INPUT", "缺少 MCP。");
+    const principal = parsePrincipal(form.get("principal"));
+    const removed = await options.sessions.uninstallManagedMcp({
+      userId: user.user.id,
+      principal,
+      slug,
+    });
+    if (!removed) throw new AppError("NOT_FOUND", "连接不存在。");
+    redirect(response, "/dashboard?ok=uninstalled#installed");
+  } catch (error) {
+    const appError = asAppError(error);
+    await sendDashboard(options, response, user, appError.status, {
+      message: appError.expose ? appError.message : "卸载失败。",
+      messageTone: "error",
+    });
+  }
+}
+
 async function handleAuthorize(
   options: ServerOptions,
   request: IncomingMessage,
@@ -657,7 +715,11 @@ async function handleAuthorize(
       );
       return;
     }
-    sendHtml(response, 401, errorPage(401, "登录已过期，请重新登录后授权。"));
+    sendHtml(
+      response,
+      401,
+      renderErrorPage({ status: 401, message: "登录已过期，请重新登录后授权。" }),
+    );
     return;
   }
   if (!current.page.njuSessionActive) {
@@ -668,7 +730,11 @@ async function handleAuthorize(
       );
       return;
     }
-    sendHtml(response, 401, errorPage(401, "南京大学会话已失效，请重新登录。"));
+    sendHtml(
+      response,
+      401,
+      renderErrorPage({ status: 401, message: "南京大学会话已失效，请重新登录。" }),
+    );
     return;
   }
   if (method === "GET") {
@@ -717,7 +783,7 @@ async function handleRevokeOAuthClient(
     throw new AppError("ACCESS_DENIED", "跨站撤销请求已拒绝。");
   }
   const current = await currentBrowser(options, request);
-  if (!current) {
+  if (!current || !current.page.njuSessionActive) {
     redirect(
       response,
       `/login?returnTo=${encodeURIComponent("/dashboard")}`,
@@ -733,7 +799,7 @@ async function handleRevokeOAuthClient(
     current.page.user.id,
     clientId,
   );
-  redirect(response, "/dashboard?ok=revoked");
+  redirect(response, "/dashboard?ok=revoked#oauth");
 }
 
 async function handleToken(
@@ -1188,7 +1254,10 @@ function handleRouteError(
     sendHtml(
       response,
       appError.status,
-      errorPage(appError.status, appError.expose ? appError.message : "服务器内部错误。"),
+      renderErrorPage({
+        status: appError.status,
+        message: appError.expose ? appError.message : "服务器内部错误。",
+      }),
     );
     return;
   }

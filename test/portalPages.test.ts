@@ -10,9 +10,15 @@ import {
   renderApp,
   renderConsent,
   renderDashboard,
-  renderDocs,
+  renderDocsData,
+  renderDocsIdentity,
+  renderDocsOverview,
+  renderDocsQuickStart,
+  renderDocsRegistration,
+  renderErrorPage,
+  renderHome,
 } from "../src/portal/api.js";
-import { user } from "./helpers.js";
+import { installation, user } from "./helpers.js";
 
 const mcp: ManagedMcp = {
   id: "44444444-4444-4444-8444-444444444444",
@@ -20,12 +26,19 @@ const mcp: ManagedMcp = {
   name: "Academic",
   audience: "academic",
   upstreamUrl: "https://academic.example/mcp",
-  description: "",
+  description: "课程与学业数据",
   allowedScopes: ["nju-academic:read", "nju-library:read"],
   requiredAttributes: {},
   status: "published",
   createdAt: new Date("2026-01-01T00:00:00Z"),
   updatedAt: new Date("2026-01-01T00:00:00Z"),
+};
+
+const agent = {
+  id: "55555555-5555-4555-8555-555555555555",
+  userId: user.id,
+  clientName: "test-agent",
+  createdAt: new Date("2026-01-01T00:00:00Z"),
 };
 
 const client: OAuthClient = {
@@ -45,29 +58,121 @@ const clientGrant: OAuthClientGrantView = {
   deviceLabel: "Work Laptop",
 };
 
-test("install page shows the principal without scope controls", () => {
+const resources: DataResourceDescriptor[] = [{
+  namespace: "academic",
+  resource: "timetable",
+  schema: "nju.academic.timetable",
+  version: 1,
+  scope: "nju-academic:read",
+  params: ["term"],
+  description: "<script>alert(1)</script>",
+}];
+
+function visibleText(html: string): string {
+  return html
+    .replace(/<style[\s\S]*?<\/style>/gi, " ")
+    .replace(/<input\b[^>]*>/gi, " ")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/\s+/g, " ");
+}
+
+test("home routes app cards to details without install forms", () => {
+  const html = renderHome({
+    mcps: [{
+      ...mcp,
+      description: "<script>alert(1)</script>",
+    }],
+    user: null,
+    baseUrl: "https://nova.example",
+  });
+
+  assert.doesNotMatch(html, /<form\b/);
+  assert.match(html, /href="\/apps\/academic"/);
+  assert.match(html, /课程与学业数据|&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
+  assert.match(html, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
+  assert.doesNotMatch(html, /<script>alert\(1\)<\/script>/);
+  assert.match(html, /https:\/\/nova\.example\/mcp/);
+  assert.match(html, /href="\/docs\/quick-start"/);
+});
+
+test("app detail is read-only and shows named connections only", () => {
   const html = renderApp({
     user: { user, njuSessionActive: true },
     mcp,
-    agents: [{
-      id: "55555555-5555-4555-8555-555555555555",
-      userId: user.id,
-      clientName: "test-agent",
-      createdAt: new Date("2026-01-01T00:00:00Z"),
-    }],
+    agents: [agent],
     clients: [clientGrant],
-    installations: [],
+    installations: [
+      { installation, managedMcp: mcp },
+      {
+        installation: {
+          ...installation,
+          id: "66666666-6666-4666-8666-666666666666",
+          principalKind: "agent",
+          principalId: agent.id,
+        },
+        managedMcp: mcp,
+      },
+    ],
   });
+  const text = visibleText(html);
 
-  assert.doesNotMatch(html, /type="checkbox"/);
-  assert.doesNotMatch(html, /nju-academic:read/);
-  assert.doesNotMatch(html, /nju-library:read/);
-  assert.match(html, /安装给/);
-  assert.match(html, /test-agent/);
-  assert.match(html, /OAuth · Work Laptop/);
+  assert.doesNotMatch(html, /<form\b/);
+  assert.match(html, /前往控制台管理/);
+  assert.match(text, /test-agent/);
+  assert.match(text, /Work Laptop/);
+  assert.match(text, /Codex/);
+  assert.doesNotMatch(text, /nju-academic:read|nju-library:read/);
+  assert.doesNotMatch(text, /nova_client_test|55555555|11111111|44444444/);
 });
 
-test("consent page names the requester without a scope list", () => {
+test("dashboard owns install and uninstall while hiding identifiers", () => {
+  const html = renderDashboard({
+    user: { user, njuSessionActive: true },
+    installations: [{ installation, managedMcp: mcp }],
+    availableMcps: [{
+      ...mcp,
+      id: "77777777-7777-4777-8777-777777777777",
+      slug: "calendar",
+      name: "Calendar",
+      description: "课程表日历",
+    }],
+    agents: [agent],
+    clients: [clientGrant],
+    message: "连接已更新。",
+    messageTone: "ok",
+  });
+  const text = visibleText(html);
+
+  assert.match(html, /action="\/dashboard\/install"/);
+  assert.match(html, /action="\/dashboard\/uninstall"/);
+  assert.match(html, /name="slug" value="calendar"/);
+  assert.match(html, /name="principal" value="oauth_client:nova_client_test"/);
+  assert.match(html, /name="client_id" value="nova_client_test"/);
+  assert.match(text, /Work Laptop/);
+  assert.match(text, /Codex/);
+  assert.match(text, /test-agent/);
+  assert.match(text, /连接已更新。/);
+  assert.doesNotMatch(text, /nju-academic:read|nju-library:read/);
+  assert.doesNotMatch(text, /nova_client_test|55555555|11111111|44444444/);
+});
+
+test("dashboard omits empty sections", () => {
+  const html = renderDashboard({
+    user: { user, njuSessionActive: false },
+    installations: [],
+    availableMcps: [],
+    agents: [],
+    clients: [],
+  });
+
+  assert.doesNotMatch(html, /已安装 MCP<\/h2>/);
+  assert.doesNotMatch(html, />可安装 MCP<\/h2>/);
+  assert.doesNotMatch(html, /OAuth 授权<\/h3>/);
+  assert.doesNotMatch(html, /身份<\/h3>/);
+  assert.match(html, /南大会话已失效/);
+});
+
+test("consent page names the requester without exposing ids or scopes", () => {
   const html = renderConsent({
     user: { user, njuSessionActive: true },
     client,
@@ -80,62 +185,96 @@ test("consent page names the requester without a scope list", () => {
       code_challenge_method: "S256",
     },
   });
+  const text = visibleText(html);
 
-  assert.match(html, /授权请求/);
-  assert.match(html, /Codex/);
+  assert.match(text, /授权请求/);
+  assert.match(text, /Codex/);
   assert.match(html, /name="device_label" value="Codex"/);
   assert.match(html, /允许授权/);
-  assert.doesNotMatch(html, /本次授予的 scope/);
-  assert.doesNotMatch(html, /Scope 能力上限/);
+  assert.match(html, /name="scope" value="nju-academic:read"/);
+  assert.doesNotMatch(text, /nju-academic:read/);
+  assert.doesNotMatch(text, /nova_client_test/);
   assert.doesNotMatch(html, /type="checkbox"/);
 });
 
-test("dashboard shows the device label and offers a single-client revoke", () => {
-  const html = renderDashboard({
-    user: { user, njuSessionActive: true },
-    installations: [],
-    agents: [],
-    clients: [clientGrant],
-    message: "授权已撤销。",
+test("docs overview links the four task-oriented pages", () => {
+  const html = renderDocsOverview({
+    baseUrl: "https://nova.example",
+    resources,
   });
 
-  assert.match(html, /OAuth 授权/);
-  assert.match(html, /<strong>Work Laptop<\/strong>/);
-  assert.match(html, /Codex/);
-  assert.match(html, /nova_client_test/);
-  assert.match(html, /action="\/oauth\/clients\/revoke"/);
-  assert.match(html, /name="client_id" value="nova_client_test"/);
-  assert.match(html, /撤销授权/);
-  assert.match(html, /授权已撤销。/);
+  assert.match(html, /href="\/docs\/quick-start"/);
+  assert.match(html, /href="\/docs\/identity"/);
+  assert.match(html, /href="\/docs\/data"/);
+  assert.match(html, /href="\/docs\/registration"/);
+  assert.match(html, /aria-current="page">文档概览/);
+  assert.match(html, /class="docs-toc"/);
 });
 
-test("docs page renders the adapter resource catalog", () => {
-  const resources: DataResourceDescriptor[] = [{
-    namespace: "academic",
-    resource: "timetable",
-    schema: "nju.academic.timetable",
-    version: 1,
-    scope: "nju-academic:read",
-    params: ["term"],
-    description: "<script>alert(1)</script>",
-  }];
+test("quick start sends first-time installs to the dashboard", () => {
+  const html = renderDocsQuickStart({
+    baseUrl: "https://nova.example",
+    resources,
+  });
 
-  const html = renderDocs("https://nova.example", resources);
+  assert.match(html, /https:\/\/nova\.example\/mcp\/example/);
+  assert.match(html, /完成 OAuth 授权/);
+  assert.match(html, /前往控制台/);
+  assert.match(html, /设备备注/);
+  assert.match(html, /上一页|下一页/);
+});
+
+test("identity docs describe principals, scopes and assertions", () => {
+  const html = renderDocsIdentity({
+    baseUrl: "https://nova.example",
+    resources,
+  });
+
+  assert.match(html, /Mcp-Session-Id/);
+  assert.match(html, /allowed_scopes/);
+  assert.match(html, /EdDSA/);
+  assert.match(html, /X-Nova-Data-Token/);
+});
+
+test("data docs render the adapter catalog and error semantics", () => {
+  const html = renderDocsData({
+    baseUrl: "https://nova.example",
+    resources,
+  });
 
   assert.match(html, /academic\/timetable/);
   assert.match(html, /nju-academic:read/);
   assert.match(html, /nju\.academic\.timetable/);
-  assert.match(html, /term<\/code> 可选/);
-  assert.match(html, /id<\/code> 不保证唯一/);
-  assert.match(html, /作为受管 MCP 接入/);
-  assert.match(html, /upstream_url/);
-  assert.match(html, /allowed_scopes/);
-  assert.match(html, /X-Nova-Data-Token/);
+  assert.match(html, /SCOPE_REQUIRED/);
+  assert.match(html, /RESOURCE_NOT_FOUND/);
   assert.match(html, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
   assert.doesNotMatch(html, /<script>alert\(1\)<\/script>/);
 });
 
-test("docs page states when no data resource is published", () => {
-  const html = renderDocs("https://nova.example", []);
+test("data docs state when no resource is published", () => {
+  const html = renderDocsData({
+    baseUrl: "https://nova.example",
+    resources: [],
+  });
   assert.match(html, /当前没有已发布的数据接口。/);
+});
+
+test("registration docs keep the upstream contract visible", () => {
+  const html = renderDocsRegistration({
+    baseUrl: "https://nova.example",
+    resources,
+  });
+
+  assert.match(html, /upstream_url/);
+  assert.match(html, /allowed_scopes/);
+  assert.match(html, /X-Nova-Data-Token/);
+  assert.match(html, /tools\/list/);
+});
+
+test("error pages use the shared portal shell", () => {
+  const html = renderErrorPage({ status: 404, message: "页面不存在。" });
+
+  assert.match(html, /class="error-code">404/);
+  assert.match(html, /页面不存在。/);
+  assert.match(html, /href="\/dashboard"/);
 });

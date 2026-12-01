@@ -1,5 +1,5 @@
 ---
-date: 2026-11-30
+date: 2026-12-01
 status: current
 code:
   - src/core/api.ts
@@ -28,7 +28,7 @@ CASTGC 和门户 Cookie 的前提下，按用户授权访问南大身份与数�
 | 身份面 | CAS 登录、NJU 会话、Agent 会话、OAuth 2.1、身份断言 |
 | 受管 MCP 面 | 注册、安装、按 principal 隔离、`/mcp/<slug>` 代理 |
 | 数据面 | 按用户取数、规范化资源、scope、缓存与审计 |
-| 控制面 | 门户、dashboard、安装页、CLI、开发者文档、审计 |
+| 控制面 | 门户、控制台、CLI、开发者文档、审计 |
 
 设计目标：
 
@@ -61,7 +61,7 @@ core        → 无
 | persistence | `src/persistence/` | `api.ts` | PostgreSQL、SQL、迁移、事务、端口 |
 | auth | `src/auth/` | `api.ts` | CAS、NJU 会话、Agent 会话、保活、受管 MCP 授权与断言 |
 | oauth | `src/oauth/` | `api.ts` | OAuth 2.1、DCR、PKCE、code/token、refresh 轮换 |
-| portal | `src/portal/` | `api.ts` | 浏览器登录、dashboard、安装页、HTML 外壳 |
+| portal | `src/portal/` | `api.ts` | 浏览器登录、控制台、应用详情、接入文档、HTML 外壳 |
 | mcp | `src/mcp/` | `api.ts` | MCP 工具、身份裁决、Streamable HTTP、受管代理 |
 | data | `src/data/` | `api.ts` | 南大数据面：资源注册、适配器、规范化、缓存、审计 |
 | server | `src/server/` | `api.ts` | HTTP 监听、路由、生命周期 |

@@ -425,6 +425,15 @@ export class SessionService implements SessionLookup {
     );
   }
 
+  async listAvailableManagedMcpsForUser(userId: string): Promise<ManagedMcp[]> {
+    const user = await this.store.findUserById(userId);
+    if (!user) return [];
+    const published = await this.store.listPublishedManagedMcps();
+    return published.filter((mcp) =>
+      identitySatisfied(mcp.requiredAttributes, user.identity),
+    );
+  }
+
   async getManagedMcpBySlug(slug: string): Promise<ManagedMcp | null> {
     return this.store.getManagedMcpBySlug(slug);
   }

@@ -18,6 +18,7 @@
 | `oauth-grants.md` | OAuth 设备备注与单客户端撤销契约 |
 | `data-plane.md` | 南大数据面契约 |
 | `data-adapters.md` | 数据源 adapter 接入与分块实现规范 |
+| `portal-ui.md` | 门户信息架构、交互入口、UI 代码组织与视觉规范 |
 | `invariants.md` | 密钥、会话、OAuth、受管 MCP、数据面、数据库、HTTP 的安全底线 |
 
 ## 2. 状态标记
@@ -111,6 +112,7 @@ planned_code:
 | 受管 MCP 端点、断言 claims、scope | `managed-mcp.md`、`invariants.md` |
 | 数据 resource、scope、错误码、token | `data-plane.md`、`invariants.md` |
 | 安全边界变化 | `invariants.md` + 对应的 `managed-mcp.md` / `data-plane.md` |
+| 门户路由、安装入口、页面信息层级 | `portal-ui.md`、`managed-mcp.md` |
 | 新增文档 | `docs/README.md`、本文件职责表 |
 | 实现落地 | 对应文档 `status`、`code` / `planned_code`、`docs/README.md` |
 

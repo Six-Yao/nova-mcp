@@ -170,6 +170,7 @@ test("available MCP discovery filters required identity attributes", async () =>
   const service = new SessionService({
     store: {
       listPublishedManagedMcps: async () => [general, facultyOnly, studentOnly],
+      findUserById: async () => authContext.user,
     } as unknown as Store,
     cas: {
       login: async () => {
@@ -191,6 +192,13 @@ test("available MCP discovery filters required identity attributes", async () =>
   const available = await service.listAvailableManagedMcps(authContext);
   assert.deepEqual(
     available.map((entry) => entry.slug),
+    ["general", "student"],
+  );
+  const availableForUser = await service.listAvailableManagedMcpsForUser(
+    authContext.user.id,
+  );
+  assert.deepEqual(
+    availableForUser.map((entry) => entry.slug),
     ["general", "student"],
   );
 });

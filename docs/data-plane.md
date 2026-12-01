@@ -11,7 +11,7 @@ code:
   - src/data/registry.ts
   - src/data/plane.ts
   - src/data/adapters/academic.ts
-  - src/portal/pages.ts
+  - src/portal/pages/docs.ts
   - src/server/http.ts
   - src/index.ts
 ---

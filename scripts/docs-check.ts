@@ -42,6 +42,16 @@ const REQUIRED_SECTIONS: Record<string, string[]> = {
     "## 安全与错误",
     "## 曾经否决的方案",
   ],
+  "portal-ui.md": [
+    "## 是什么",
+    "## 页面职责",
+    "## 代码组织",
+    "## 交互契约",
+    "## 视觉规则",
+    "## 安全与隐私",
+    "## 非目标",
+    "## 曾经否决的方案",
+  ],
   "invariants.md": [
     "## 是什么",
     "## 密钥与持久化",
@@ -62,6 +72,7 @@ const TITLES: Record<string, string> = {
   "oauth-grants.md": "OAuth Grants",
   "data-plane.md": "Data Plane",
   "data-adapters.md": "Data Adapters",
+  "portal-ui.md": "Portal UI",
   "invariants.md": "Invariants",
 };
 
