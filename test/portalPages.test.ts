@@ -88,6 +88,7 @@ test("home routes app cards to details without install forms", () => {
 
   assert.doesNotMatch(html, /<form\b/);
   assert.match(html, /href="\/apps\/academic"/);
+  assert.match(html, /NJU OAuth Verification &amp; Access/);
   assert.match(html, /课程与学业数据|&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
   assert.match(html, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
   assert.doesNotMatch(html, /<script>alert\(1\)<\/script>/);

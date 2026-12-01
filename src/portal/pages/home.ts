@@ -50,7 +50,7 @@ export function renderHome(input: HomePageInput): string {
   return layout(
     `<section class="hero">
   ${heroMark()}
-  <p class="hero-kicker">Nanjing University Identity Gateway</p>
+  <p class="hero-kicker">NJU OAuth Verification &amp; Access</p>
   <h1>用一个连接，把南大身份带进 MCP</h1>
   <p class="lead">Nova 封装 CAS 登录、会话保活、OAuth 2.1 与受管 MCP 代理。客户端只需一个 URL，用户在浏览器完成登录和授权。</p>
   <div class="hero-actions">${primary}<a class="button secondary" href="/docs/quick-start">查看接入文档</a></div>
