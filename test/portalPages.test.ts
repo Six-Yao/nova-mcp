@@ -95,6 +95,19 @@ test("home routes app cards to details without install forms", () => {
   assert.match(html, /href="\/docs\/quick-start"/);
 });
 
+test("signed-in navigation does not duplicate the dashboard account link", () => {
+  const html = renderHome({
+    mcps: [],
+    user: { user, njuSessionActive: true },
+    baseUrl: "https://nova.example",
+  });
+  const text = visibleText(html);
+
+  assert.match(html, /href="\/dashboard"[^>]*>控制台/);
+  assert.doesNotMatch(html, /class="account-link"/);
+  assert.doesNotMatch(text, /账户/);
+});
+
 test("app detail is read-only and shows named connections only", () => {
   const html = renderApp({
     user: { user, njuSessionActive: true },
@@ -170,6 +183,23 @@ test("dashboard omits empty sections", () => {
   assert.doesNotMatch(html, /OAuth 授权<\/h3>/);
   assert.doesNotMatch(html, /身份<\/h3>/);
   assert.match(html, /南大会话已失效/);
+});
+
+test("dashboard suppresses an OAuth secondary label equal to the device label", () => {
+  const html = renderDashboard({
+    user: { user, njuSessionActive: true },
+    installations: [],
+    availableMcps: [],
+    agents: [],
+    clients: [{
+      clientId: "nova_client_duplicate",
+      clientName: "Codex",
+      deviceLabel: "Codex",
+    }],
+  });
+  const text = visibleText(html);
+
+  assert.equal(text.match(/Codex/g)?.length, 1);
 });
 
 test("consent page names the requester without exposing ids or scopes", () => {

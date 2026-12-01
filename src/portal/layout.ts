@@ -117,16 +117,15 @@ button.danger{background:transparent;color:var(--danger);border-color:color-mix(
 button.danger:hover{background:var(--danger-soft)}
 button.quiet{background:transparent;color:var(--brand);border-color:transparent;padding-inline:6px}
 button.quiet:hover{background:var(--brand-soft)}
-.hero{position:relative;padding:40px 24px 60px;text-align:center;overflow:hidden;border-radius:30px;background:
-  radial-gradient(circle at 50% 0%,var(--brand-soft),transparent 58%),
-  linear-gradient(180deg,var(--surface),transparent);}
+.hero{position:relative;padding:44px 24px 36px;text-align:center}
 .hero-mark{width:58px;height:58px;margin:0 auto 18px;color:var(--brand)}
 .hero-kicker{margin:0 0 10px;color:var(--brand);font-size:13px;font-weight:760;letter-spacing:.12em;text-transform:uppercase}
 .hero h1{max-width:780px;margin:0 auto}
 .hero .lead{margin:18px auto 0}
 .hero-actions{display:flex;justify-content:center;gap:12px;flex-wrap:wrap;margin-top:28px}
-.hero-code{max-width:640px;margin:34px auto 0;text-align:left;background:var(--surface);border:1px solid var(--line);border-radius:18px;padding:10px 0;box-shadow:var(--shadow)}
-.hero-code-label{padding:4px 18px 8px;color:var(--muted);font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase}
+.hero-code{max-width:640px;margin:34px auto 0;text-align:left}
+.hero-code-label{padding:0 4px 8px;color:var(--muted);font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase}
+.hero-code pre{margin:0;background:var(--code)}
 .app-list{border-top:1px solid var(--line)}
 .app-row{display:flex;align-items:center;justify-content:space-between;gap:20px;padding:20px 4px;border-bottom:1px solid var(--line)}
 .app-row:hover{background:linear-gradient(90deg,var(--surface),transparent)}
@@ -167,6 +166,7 @@ th,td{padding:12px 10px;text-align:left;vertical-align:top;border-bottom:1px sol
 th{color:var(--muted);font-size:12px;font-weight:720;letter-spacing:.04em;text-transform:uppercase}
 tbody tr:hover{background:var(--surface-soft)}
 .docs-overview-grid{display:grid;grid-template-columns:minmax(0,1fr) 280px;gap:52px;align-items:start}
+.docs-overview-grid>.button{justify-self:start}
 .doc-index{list-style:none;margin:28px 0 0;padding:0;border-top:1px solid var(--line)}
 .doc-index li{border-bottom:1px solid var(--line)}
 .doc-index a{display:block;padding:18px 4px}
@@ -294,9 +294,8 @@ export function layout(content: string, options: LayoutOptions): string {
     user ? navLink("dashboard", "/dashboard", "控制台", active) : "",
     navLink("docs", "/docs", "接入文档", active),
   ].join("");
-  const account = user
-    ? `<a class="account-link" href="/dashboard"${active === "dashboard" ? ` aria-current="page"` : ""}>账户</a>`
-    : active === "login"
+  const account =
+    user || active === "login"
       ? ""
       : `<a class="account-link" href="/login">登录</a>`;
   const mainClass =

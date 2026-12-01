@@ -114,12 +114,17 @@ export function renderDashboard(input: DashboardInput): string {
     .join("");
   const clients = input.clients
     .map((client) => {
+      const principal = findPrincipal(
+        principals,
+        "oauth_client",
+        client.clientId,
+      );
       const action = `<form class="inline" method="post" action="/oauth/clients/revoke">
   <input type="hidden" name="client_id" value="${escapeHtml(client.clientId)}">
   <button class="danger" type="submit">撤销授权</button>
 </form>`;
       return identityRow(
-        `<strong>${escapeHtml(client.deviceLabel)}</strong><span>${escapeHtml(client.clientName)}</span>`,
+        principal ? principalName(principal) : escapeHtml(client.deviceLabel),
         null,
         action,
       );

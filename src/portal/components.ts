@@ -80,13 +80,20 @@ export function buildPrincipals(
       secondary: null,
       value: `agent:${agent.id}`,
     })),
-    ...clients.map((client) => ({
-      kind: "oauth_client" as const,
-      id: client.clientId,
-      primary: client.deviceLabel,
-      secondary: client.clientName,
-      value: `oauth_client:${client.clientId}`,
-    })),
+    ...clients.map((client) => {
+      const secondary =
+        client.deviceLabel.trim().toLowerCase() ===
+        client.clientName.trim().toLowerCase()
+          ? null
+          : client.clientName;
+      return {
+        kind: "oauth_client" as const,
+        id: client.clientId,
+        primary: client.deviceLabel,
+        secondary,
+        value: `oauth_client:${client.clientId}`,
+      };
+    }),
   ];
 }
 
