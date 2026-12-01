@@ -35,6 +35,8 @@ import {
   renderApp,
   renderConsent,
   renderDashboard,
+  renderDocsApi,
+  renderDocsApiResource,
   renderDocsData,
   renderDocsIdentity,
   renderDocsOverview,
@@ -266,8 +268,23 @@ async function route(
       resources: options.data.catalog(),
       user: current?.page ?? null,
     };
+    const apiResourceMatch =
+      /^\/docs\/api\/([^/]+)\/([^/]+)$/.exec(url.pathname);
+    let apiResourcePage: string | null = null;
+    if (apiResourceMatch) {
+      try {
+        apiResourcePage = renderDocsApiResource(
+          docsInput,
+          decodeURIComponent(apiResourceMatch[1]!),
+          decodeURIComponent(apiResourceMatch[2]!),
+        );
+      } catch {
+        apiResourcePage = null;
+      }
+    }
     const page =
-      url.pathname === "/docs"
+      apiResourcePage ??
+      (url.pathname === "/docs"
         ? renderDocsOverview(docsInput)
         : url.pathname === "/docs/quick-start"
           ? renderDocsQuickStart(docsInput)
@@ -275,9 +292,11 @@ async function route(
             ? renderDocsIdentity(docsInput)
             : url.pathname === "/docs/data"
               ? renderDocsData(docsInput)
-              : url.pathname === "/docs/registration"
-                ? renderDocsRegistration(docsInput)
-                : null;
+              : url.pathname === "/docs/api"
+                ? renderDocsApi(docsInput)
+                : url.pathname === "/docs/registration"
+                  ? renderDocsRegistration(docsInput)
+                  : null);
     if (!page) throw new AppError("NOT_FOUND", "文档页面不存在。");
     sendHtml(response, 200, page);
     return;

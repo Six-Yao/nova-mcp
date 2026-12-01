@@ -57,7 +57,7 @@ const CONTRACT_PAGES: DocsNavItem[] = [
     id: "data",
     path: "/docs/data",
     title: "数据面",
-    description: "资源目录、响应信封和错误语义。",
+    description: "数据端点、资源发现和错误语义。",
   },
   {
     id: "registration",
@@ -67,12 +67,63 @@ const CONTRACT_PAGES: DocsNavItem[] = [
   },
 ];
 
-const NAV_GROUPS: DocsNavGroup[] = [
-  { title: "开始使用", items: GUIDE_PAGES },
-  { title: "接入契约", items: CONTRACT_PAGES },
-];
+const API_OVERVIEW: DocsNavItem = {
+  id: "api",
+  path: "/docs/api",
+  title: "API 概览",
+  description: "按资源查找接口、参数、schema 和响应信封。",
+};
 
-const ORDERED_PAGES = [...GUIDE_PAGES, ...CONTRACT_PAGES];
+function apiAnchor(resource: DataResourceDescriptor): string {
+  return `api-${resource.namespace}-${resource.resource}`;
+}
+
+function apiResourcePath(resource: DataResourceDescriptor): string {
+  return `/docs/api/${encodeURIComponent(resource.namespace)}/${encodeURIComponent(resource.resource)}`;
+}
+
+function apiResourcePage(resource: DataResourceDescriptor): DocsNavItem {
+  return {
+    id: apiAnchor(resource),
+    path: apiResourcePath(resource),
+    title: `${resource.namespace}/${resource.resource}`,
+    description: resource.description,
+  };
+}
+
+function apiResourceMeta(resource: DataResourceDescriptor): DocsPageMeta {
+  return {
+    ...apiResourcePage(resource),
+    toc: [
+      { id: "request", title: "请求" },
+      { id: "envelope", title: "响应信封" },
+    ],
+  };
+}
+
+function navGroups(
+  resources: readonly DataResourceDescriptor[],
+): DocsNavGroup[] {
+  return [
+    { title: "开始使用", items: GUIDE_PAGES },
+    { title: "接入契约", items: CONTRACT_PAGES },
+    {
+      title: "API",
+      items: [API_OVERVIEW, ...resources.map(apiResourcePage)],
+    },
+  ];
+}
+
+function orderedPages(
+  resources: readonly DataResourceDescriptor[],
+): DocsNavItem[] {
+  return [
+    ...GUIDE_PAGES,
+    ...CONTRACT_PAGES,
+    API_OVERVIEW,
+    ...resources.map(apiResourcePage),
+  ];
+}
 
 const META: Record<string, DocsPageMeta> = {
   overview: {
@@ -105,9 +156,16 @@ const META: Record<string, DocsPageMeta> = {
     ...CONTRACT_PAGES[1]!,
     toc: [
       { id: "endpoints", title: "端点" },
-      { id: "catalog", title: "资源目录" },
-      { id: "envelope", title: "响应信封" },
+      { id: "discovery", title: "资源发现" },
       { id: "errors", title: "错误语义" },
+    ],
+  },
+  api: {
+    ...API_OVERVIEW,
+    toc: [
+      { id: "overview", title: "概览" },
+      { id: "resources", title: "资源列表" },
+      { id: "envelope", title: "响应信封" },
     ],
   },
   registration: {
@@ -120,8 +178,12 @@ const META: Record<string, DocsPageMeta> = {
   },
 };
 
-function docNav(activeId: string, mobile: boolean): string {
-  const groups = NAV_GROUPS.map(
+function docNav(
+  activeId: string,
+  mobile: boolean,
+  resources: readonly DataResourceDescriptor[],
+): string {
+  const groups = navGroups(resources).map(
     (group) => `<p>${escapeHtml(group.title)}</p><ul>${group.items
       .map(
         (item) =>
@@ -139,19 +201,24 @@ function renderDocsPage(
   pageId: string,
   content: string,
   input: DocsPageInput,
+  pageOverride?: DocsPageMeta,
 ): string {
-  const page = META[pageId];
+  const page = pageOverride ?? META[pageId];
   if (!page) throw new Error(`unknown docs page: ${pageId}`);
-  const index = ORDERED_PAGES.findIndex((item) => item.id === pageId);
-  const previous = index > 0 ? ORDERED_PAGES[index - 1] : null;
+  const pages = orderedPages(input.resources);
+  const index = pages.findIndex((item) => item.id === pageId);
+  const previous = index > 0 ? pages[index - 1] : null;
   const next =
-    index >= 0 && index < ORDERED_PAGES.length - 1
-      ? ORDERED_PAGES[index + 1]
+    index >= 0 && index < pages.length - 1
+      ? pages[index + 1]
       : null;
+  const apiTrail = pageId.startsWith("api-")
+    ? `<span aria-hidden="true">/</span><a href="/docs/api">API</a>`
+    : "";
   const breadcrumbs = `<nav class="breadcrumbs" aria-label="面包屑"><a href="/">Nova</a><span aria-hidden="true">/</span><a href="/docs">接入文档</a>${
     pageId === "overview"
       ? ""
-      : `<span aria-hidden="true">/</span><span aria-current="page">${escapeHtml(page.title)}</span>`
+      : `${apiTrail}<span aria-hidden="true">/</span><span aria-current="page">${escapeHtml(page.title)}</span>`
   }</nav>`;
   const toc = `<aside class="docs-toc" aria-label="本页目录"><p>本页</p><ul>${page.toc
     .map(
@@ -169,7 +236,7 @@ function renderDocsPage(
       : ""
   }</div>`;
   return layout(
-    `${docNav(pageId, true)}<div class="docs-shell">${docNav(pageId, false)}<article class="doc-content">${breadcrumbs}<header class="doc-title"><h1>${escapeHtml(page.title)}</h1><p class="lead">${escapeHtml(page.description)}</p></header>${content}${neighbours}</article>${toc}</div>`,
+    `${docNav(pageId, true, input.resources)}<div class="docs-shell">${docNav(pageId, false, input.resources)}<article class="doc-content">${breadcrumbs}<header class="doc-title"><h1>${escapeHtml(page.title)}</h1><p class="lead">${escapeHtml(page.description)}</p></header>${content}${neighbours}</article>${toc}</div>`,
     { title: page.title, user: input.user, activeNav: "docs", width: "docs" },
   );
 }
@@ -179,7 +246,12 @@ function docsSection(id: string, title: string, body: string): string {
 }
 
 export function renderDocsOverview(input: DocsPageInput): string {
-  const routes = `<ul class="doc-index">${ORDERED_PAGES.slice(1)
+  const routePages = [
+    ...GUIDE_PAGES.slice(1),
+    ...CONTRACT_PAGES,
+    API_OVERVIEW,
+  ];
+  const routes = `<ul class="doc-index">${routePages
     .map(
       (item) =>
         `<li><a href="${item.path}"><strong>${escapeHtml(item.title)}</strong><span>${escapeHtml(item.description)}</span></a></li>`,
@@ -195,7 +267,7 @@ export function renderDocsOverview(input: DocsPageInput): string {
 ${docsSection(
   "reading",
   "阅读顺序",
-  `<p>推荐顺序是快速开始 → 身份与授权 → 数据面 → 注册受管 MCP。每一页只解释当前步骤需要知道的边界，完整协议以仓库中的契约文档为准。</p>`,
+  `<p>推荐顺序是快速开始 → 身份与授权 → 数据面 → API → 注册受管 MCP。每一页只解释当前步骤需要知道的边界，完整协议以仓库中的契约文档为准。</p>`,
 )}
 ${docsSection(
   "boundaries",
@@ -232,7 +304,7 @@ ${docsSection(
 ${docsSection(
   "install",
   "安装应用",
-  `<p>授权完成后进入控制台。在“可安装 MCP”里选择要连接的身份，再点击安装。Agent 和 OAuth 客户端各自建立独立连接，权限检查始终在服务端完成。</p><p><a class="button secondary" href="/dashboard">前往控制台</a></p>`,
+  `<p>授权完成后进入控制台。在“可安装 MCP”里选择要连接的身份，再点击安装。Agent 和 OAuth 客户端各自建立独立连接，权限检查始终在服务端完成。</p><p><a class="text-link" href="/dashboard">前往控制台</a></p>`,
     )}
 ${docsSection(
   "check",
@@ -286,26 +358,6 @@ ${docsSection(
   );
 }
 
-function resourceTable(resources: readonly DataResourceDescriptor[]): string {
-  if (resources.length === 0) {
-    return `<p class="empty-hint">当前没有已发布的数据接口。</p>`;
-  }
-  return dataTable(
-    ["resource", "scope", "参数", "schema", "功能"],
-    resources.map((resource) => [
-      `<code>${escapeHtml(resource.namespace)}/${escapeHtml(resource.resource)}</code>`,
-      `<code>${escapeHtml(resource.scope)}</code>`,
-      resource.params.length === 0
-        ? "—"
-        : resource.params
-            .map((param) => `<code>${escapeHtml(param)}</code>`)
-            .join(", "),
-      `<code>${escapeHtml(resource.schema)}</code> v${escapeHtml(String(resource.version))}`,
-      escapeHtml(resource.description),
-    ]),
-  );
-}
-
 export function renderDocsData(input: DocsPageInput): string {
   return renderDocsPage(
     "data",
@@ -320,32 +372,9 @@ Authorization: Bearer <data token>`,
       )}<p>发现端点按 token 的 scope 过滤；资源端点只接受已注册的 namespace、resource 和声明过的参数。数据面不接受任意 URL、host 或自定义 header。</p>`,
     )}
 ${docsSection(
-  "catalog",
-  "资源目录",
-  `<p>以下目录由当前注册的 adapter 生成。scope 是能力上限，上游在工具执行时按需选择 resource。</p>${resourceTable(input.resources)}<p class="muted small"><code>term</code> 可选，形如 <code>2026-2027-1</code>。没有注册 resource 的 scope 不会出现在目录中。</p>`,
-    )}
-${docsSection(
-  "envelope",
-  "响应信封",
-  codeBlock(
-    `{
-  "schema": "nju.academic.timetable",
-  "version": 1,
-  "resource": "nju://academic/timetable?term=2026-2027-1",
-  "retrievedAt": "2026-11-30T02:00:00.000Z",
-  "data": {
-    "courses": [{
-      "id": "course-1",
-      "name": "示例课程",
-      "weekday": 1,
-      "startSection": 1,
-      "endSection": 2
-    }]
-  }
-}`,
-    "JSON",
-  ) +
-    `<p class="muted small">缺失的字符串字段返回空串，数值字段返回 <code>0</code>，<code>weeks</code> 缺失时为空数组。同一课程有多个上课时段时会展开为多条记录，<code>id</code> 不保证唯一。</p>`,
+  "discovery",
+  "资源发现",
+  `<p><code>GET /nju/v1/resources</code> 只返回 token scope 覆盖的已发布资源。资源的请求参数、schema 和响应结构见<a class="text-link" href="/docs/api">API 概览</a>。</p>`,
     )}
 ${docsSection(
   "errors",
@@ -363,6 +392,100 @@ ${docsSection(
   )}<p>错误响应包含稳定 code、可读 message 和 requestId。排障使用 requestId，不把上游响应或内部异常直接展示给用户。</p>`,
     )}`,
     input,
+  );
+}
+
+function apiMeta(resource: DataResourceDescriptor): string {
+  const params =
+    resource.params.length === 0
+      ? "无"
+      : resource.params
+          .map((param) => `<code>${escapeHtml(param)}</code>`)
+          .join(", ");
+  return `<dl class="api-meta">
+  <div><dt>请求路径</dt><dd><code>/nju/v1/resources/${escapeHtml(resource.namespace)}/${escapeHtml(resource.resource)}</code></dd></div>
+  <div><dt>参数</dt><dd>${params}</dd></div>
+  <div><dt>Schema</dt><dd><code>${escapeHtml(resource.schema)}</code> v${escapeHtml(String(resource.version))}</dd></div>
+  <div><dt>Scope</dt><dd><code>${escapeHtml(resource.scope)}</code></dd></div>
+</dl>`;
+}
+
+export function renderDocsApi(input: DocsPageInput): string {
+  const resources =
+    input.resources.length === 0
+      ? `<p class="empty-hint">当前没有已发布的数据接口。</p>`
+      : `<ul class="doc-index">${input.resources
+          .map(
+            (resource) =>
+              `<li><a href="${apiResourcePath(resource)}"><strong>${escapeHtml(resource.namespace)}/${escapeHtml(resource.resource)}</strong><span>${escapeHtml(resource.description)}</span></a></li>`,
+          )
+          .join("")}</ul>`;
+  return renderDocsPage(
+    "api",
+    `${docsSection(
+      "overview",
+      "概览",
+      `<p>API 按资源分页。每个页面列出请求路径、参数、schema 和响应信封；未注册的 resource 不会出现在这里。</p>`,
+    )}
+${docsSection(
+  "resources",
+  "资源列表",
+  resources,
+)}
+${docsSection(
+  "envelope",
+  "响应信封",
+  codeBlock(
+    `{
+  "schema": "nju.<namespace>.<resource>",
+  "version": 1,
+  "resource": "nju://<namespace>/<resource>",
+  "retrievedAt": "2026-11-30T02:00:00.000Z",
+  "data": {}
+}`,
+    "JSON",
+  ) +
+    `<p><code>data</code> 的字段由对应的 schema 定义。信封字段固定为 <code>schema</code>、<code>version</code>、<code>resource</code>、<code>retrievedAt</code> 和 <code>data</code>；字符串或数值缺失时按 schema 的默认值返回。</p>`,
+    )}`,
+    input,
+  );
+}
+
+export function renderDocsApiResource(
+  input: DocsPageInput,
+  namespace: string,
+  resourceName: string,
+): string | null {
+  const resource = input.resources.find(
+    (item) => item.namespace === namespace && item.resource === resourceName,
+  );
+  if (!resource) return null;
+  const page = apiResourceMeta(resource);
+  const envelope = JSON.stringify(
+    {
+      schema: resource.schema,
+      version: resource.version,
+      resource: `nju://${resource.namespace}/${resource.resource}`,
+      retrievedAt: "2026-11-30T02:00:00.000Z",
+      data: {},
+    },
+    null,
+    2,
+  );
+  return renderDocsPage(
+    page.id,
+    `${docsSection(
+      "request",
+      "请求",
+      `<p>使用 data token 调用；参数必须与注册表声明一致，未声明的参数会被拒绝。</p>${apiMeta(resource)}`,
+    )}
+${docsSection(
+  "envelope",
+  "响应信封",
+  `${codeBlock(envelope, "JSON")}<p><code>data</code> 的字段由 <code>${escapeHtml(resource.schema)}</code> v${escapeHtml(String(resource.version))} 定义。</p>`,
+    )}`,
+    input,
+    page,
   );
 }
 

@@ -62,13 +62,8 @@ export function renderHome(input: HomePageInput): string {
 ${sectionHead("可用应用", "安装和连接管理统一在控制台完成。")}
 ${apps}
 ${sectionHead("给 MCP 开发者", "把身份和数据访问交给 Nova，应用专注自己的工具。")}
-<div class="docs-overview-grid">
-  <div>
-    <p>受管 MCP 只接收短期身份断言和协议头；数据由上游在工具执行时通过受控资源接口按需拉取。</p>
-    <p class="muted">注册参数、上游要求和身份断言检查见接入文档。</p>
-  </div>
-  <a class="button secondary" href="/docs/registration">阅读注册说明</a>
-</div>`,
+<p>受管 MCP 只接收短期身份断言和协议头；数据由上游在工具执行时通过受控资源接口按需拉取。</p>
+<p>注册参数、上游要求和身份断言检查见<a class="text-link" href="/docs/registration">注册说明</a>。</p>`,
     { title: "Nova MCP", user: input.user, activeNav: "home" },
   );
 }
@@ -98,7 +93,7 @@ export function renderApp(input: AppPageInput): string {
     .join("");
   return layout(
     `${pageHeader(input.mcp.name, input.mcp.description || "未提供说明。", "应用详情")}
-<div class="row" style="margin-top:24px"><a class="button" href="/dashboard">前往控制台管理</a><a class="button secondary" href="/docs/quick-start">查看连接说明</a></div>
+<div class="row" style="margin-top:24px"><a class="button" href="/dashboard">前往控制台管理</a><a class="text-link" href="/docs/quick-start">查看连接说明</a></div>
 ${sectionHead("当前连接", "为当前账户建立连接的 Agent 和 OAuth 客户端。")}
 ${connections || `<p class="empty-hint">还没有为这个应用建立连接。安装入口在控制台。</p>`}`,
     { title: input.mcp.name, user: input.user, activeNav: "home" },

@@ -10,6 +10,8 @@ import {
   renderApp,
   renderConsent,
   renderDashboard,
+  renderDocsApi,
+  renderDocsApiResource,
   renderDocsData,
   renderDocsIdentity,
   renderDocsOverview,
@@ -228,7 +230,7 @@ test("consent page names the requester without exposing ids or scopes", () => {
   assert.doesNotMatch(html, /type="checkbox"/);
 });
 
-test("docs overview links the four task-oriented pages", () => {
+test("docs overview links the task-oriented pages", () => {
   const html = renderDocsOverview({
     baseUrl: "https://nova.example",
     resources,
@@ -237,6 +239,7 @@ test("docs overview links the four task-oriented pages", () => {
   assert.match(html, /href="\/docs\/quick-start"/);
   assert.match(html, /href="\/docs\/identity"/);
   assert.match(html, /href="\/docs\/data"/);
+  assert.match(html, /href="\/docs\/api"/);
   assert.match(html, /href="\/docs\/registration"/);
   assert.match(html, /aria-current="page">文档概览/);
   assert.match(html, /class="docs-toc"/);
@@ -267,23 +270,60 @@ test("identity docs describe principals, scopes and assertions", () => {
   assert.match(html, /X-Nova-Data-Token/);
 });
 
-test("data docs render the adapter catalog and error semantics", () => {
+test("data docs link to the API reference and keep error semantics", () => {
   const html = renderDocsData({
     baseUrl: "https://nova.example",
     resources,
   });
 
-  assert.match(html, /academic\/timetable/);
-  assert.match(html, /nju-academic:read/);
-  assert.match(html, /nju\.academic\.timetable/);
+  assert.match(html, /href="\/docs\/api"/);
+  assert.doesNotMatch(html, /nju\.academic\.timetable|请求路径/);
   assert.match(html, /SCOPE_REQUIRED/);
   assert.match(html, /RESOURCE_NOT_FOUND/);
+});
+
+test("API reference lists each resource and the response envelope", () => {
+  const html = renderDocsApi({
+    baseUrl: "https://nova.example",
+    resources,
+  });
+
+  assert.match(html, /<p>API<\/p>/);
+  assert.match(html, /href="\/docs\/api\/academic\/timetable"/);
+  assert.match(html, /响应信封/);
   assert.match(html, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
   assert.doesNotMatch(html, /<script>alert\(1\)<\/script>/);
 });
 
-test("data docs state when no resource is published", () => {
-  const html = renderDocsData({
+test("each API resource has its own reference page", () => {
+  const html = renderDocsApiResource(
+    { baseUrl: "https://nova.example", resources },
+    "academic",
+    "timetable",
+  );
+
+  assert.ok(html);
+  assert.match(html, /aria-current="page">academic\/timetable/);
+  assert.match(html, /nju-academic:read/);
+  assert.match(html, /nju\.academic\.timetable/);
+  assert.match(html, /nju:\/\/academic\/timetable/);
+  assert.match(html, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
+  assert.doesNotMatch(html, /<script>alert\(1\)<\/script>/);
+});
+
+test("unknown API resources do not render a page", () => {
+  assert.equal(
+    renderDocsApiResource(
+      { baseUrl: "https://nova.example", resources },
+      "academic",
+      "missing",
+    ),
+    null,
+  );
+});
+
+test("API reference states when no resource is published", () => {
+  const html = renderDocsApi({
     baseUrl: "https://nova.example",
     resources: [],
   });

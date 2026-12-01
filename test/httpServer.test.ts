@@ -575,8 +575,21 @@ test("documentation routes render separate task pages", async () => {
 
   const data = await request(server, "GET", "/docs/data");
   assert.equal(data.statusCode, 200);
-  assert.match(data.body(), /academic\/timetable/);
   assert.match(data.body(), /SCOPE_REQUIRED/);
+
+  const api = await request(server, "GET", "/docs/api");
+  assert.equal(api.statusCode, 200);
+  assert.match(api.body(), /href="\/docs\/api\/academic\/timetable"/);
+  assert.match(api.body(), /响应信封/);
+
+  const apiResource = await request(
+    server,
+    "GET",
+    "/docs/api/academic/timetable",
+  );
+  assert.equal(apiResource.statusCode, 200);
+  assert.match(apiResource.body(), /nju\.academic\.timetable/);
+  assert.match(apiResource.body(), /nju:\/\/academic\/timetable/);
 });
 
 test("application detail is read-only", async () => {

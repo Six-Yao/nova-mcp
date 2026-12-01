@@ -57,8 +57,8 @@ function installForm(
   const id = `install-principal-${index}`;
   return `<form class="install-form" method="post" action="/dashboard/install">
   <input type="hidden" name="slug" value="${escapeHtml(mcp.slug)}">
-  <label for="${id}" class="small" style="margin:0">安装给</label>
-  <select id="${id}" name="principal" required>
+  <label for="${id}" class="sr-only">选择安装 ${escapeHtml(mcp.name)} 的身份</label>
+  <select id="${id}" name="principal" aria-label="安装 ${escapeHtml(mcp.name)} 到" required>
     ${choices.map((principal) => `<option value="${escapeHtml(principal.value)}">${escapeHtml(optionLabel(principal))}</option>`).join("")}
   </select>
   <button type="submit">安装</button>
@@ -121,7 +121,7 @@ export function renderDashboard(input: DashboardInput): string {
       );
       const action = `<form class="inline" method="post" action="/oauth/clients/revoke">
   <input type="hidden" name="client_id" value="${escapeHtml(client.clientId)}">
-  <button class="danger" type="submit">撤销授权</button>
+  <button class="text-danger" type="submit">撤销授权</button>
 </form>`;
       return identityRow(
         principal ? principalName(principal) : escapeHtml(client.deviceLabel),
@@ -144,7 +144,7 @@ export function renderDashboard(input: DashboardInput): string {
   const sideSections = [
     `<section class="panel account-block" id="account">
   <div class="spread"><div><h2>账户状态</h2><p class="muted">${escapeHtml(input.user.user.njuSub)}</p></div>${statusTag(input.user.njuSessionActive, "南大会话有效", "南大会话已失效")}</div>
-  <form method="post" action="/logout" style="margin-top:18px"><button class="secondary" type="submit">退出登录</button></form>
+  <form method="post" action="/logout" style="margin-top:18px"><button class="quiet" type="submit">退出登录</button></form>
 </section>`,
     clients
       ? `<section class="panel" id="oauth"><h3>OAuth 授权</h3>${clients}</section>`
