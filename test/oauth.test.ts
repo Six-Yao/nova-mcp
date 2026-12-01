@@ -7,6 +7,7 @@ import {
   pkceChallenge,
   type OAuthAuthorizationCode,
   type OAuthClient,
+  type OAuthClientLabel,
   type OAuthTokenRecord,
   type SessionLookup,
 } from "../src/core/api.js";
@@ -21,6 +22,8 @@ class MemoryOAuthStore {
   clients = new Map<string, OAuthClient>();
   codes = new Map<string, OAuthAuthorizationCode>();
   tokens = new Map<string, OAuthTokenRecord>();
+  labels = new Map<string, OAuthClientLabel>();
+  clearedCaches: string[] = [];
 
   async withTransaction<T>(run: (store: Store) => Promise<T>): Promise<T> {
     return run(this as unknown as Store);
@@ -42,11 +45,52 @@ class MemoryOAuthStore {
   async getOAuthClient(clientId: string) {
     return this.clients.get(clientId) ?? null;
   }
-  async listOAuthClientsForUser() {
-    return [...this.clients.values()];
+  async listOAuthClientGrantsForUser(userId: string) {
+    const grants = new Map<string, { clientId: string; clientName: string; deviceLabel: string }>();
+    const now = clock.now();
+    for (const token of this.tokens.values()) {
+      if (
+        token.userId !== userId ||
+        token.revokedAt ||
+        token.expiresAt <= now
+      ) {
+        continue;
+      }
+      const client = this.clients.get(token.clientId);
+      if (!client) continue;
+      grants.set(client.clientId, {
+        clientId: client.clientId,
+        clientName: client.clientName,
+        deviceLabel:
+          this.labels.get(`${userId}:${client.clientId}`)?.deviceLabel ??
+          client.clientName,
+      });
+    }
+    return [...grants.values()];
   }
   async userHasOAuthClient() {
     return true;
+  }
+  async upsertOAuthClientLabel(input: Parameters<Store["upsertOAuthClientLabel"]>[0]) {
+    const key = `${input.userId}:${input.clientId}`;
+    const existing = this.labels.get(key);
+    const label: OAuthClientLabel = {
+      userId: input.userId,
+      clientId: input.clientId,
+      deviceLabel: input.deviceLabel,
+      createdAt: existing?.createdAt ?? input.now,
+      updatedAt: input.now,
+    };
+    this.labels.set(key, label);
+    return label;
+  }
+  async deleteOAuthClientLabel(userId: string, clientId: string) {
+    this.labels.delete(`${userId}:${clientId}`);
+  }
+  async deleteOAuthClientLabelsForUser(userId: string) {
+    for (const key of this.labels.keys()) {
+      if (key.startsWith(`${userId}:`)) this.labels.delete(key);
+    }
   }
   async listOAuthGrantScopes(userId: string, clientId: string, now: Date) {
     const scopes = new Set<string>();
@@ -146,6 +190,29 @@ class MemoryOAuthStore {
         token.revokedAt = now;
       }
     }
+  }
+  async invalidateAuthorizationCodesForUser(userId: string, now: Date) {
+    for (const code of this.codes.values()) {
+      if (code.userId === userId && !code.consumedAt) code.consumedAt = now;
+    }
+  }
+  async invalidateAuthorizationCodesForClient(
+    userId: string,
+    clientId: string,
+    now: Date,
+  ) {
+    for (const code of this.codes.values()) {
+      if (
+        code.userId === userId &&
+        code.clientId === clientId &&
+        !code.consumedAt
+      ) {
+        code.consumedAt = now;
+      }
+    }
+  }
+  async deleteCacheForUser(userId: string) {
+    this.clearedCaches.push(userId);
   }
 }
 
@@ -308,4 +375,152 @@ test("OAuth metadata advertises only registered data scopes", () => {
     oauth.protectedResourceMetadata().scopes_supported,
     ["nju-academic:read"],
   );
+});
+
+test("OAuth device labels are normalized and default to the client name", async () => {
+  const store = new MemoryOAuthStore();
+  const oauth = service(store);
+  const registered = await oauth.registerClient({
+    clientName: "  Work   Laptop  ",
+    redirectUris: ["http://localhost:4321/callback"],
+  });
+  const verifier = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~";
+  const authorize = (deviceLabel?: string) =>
+    oauth.authorize({
+      clientId: registered.client.clientId,
+      redirectUri: "http://localhost:4321/callback",
+      responseType: "code",
+      scope: "nju-academic:read",
+      codeChallenge: pkceChallenge(verifier),
+      codeChallengeMethod: "S256",
+      userId: njuSession.userId,
+      ...(deviceLabel === undefined ? {} : { deviceLabel }),
+    });
+
+  await authorize("  Office   Desktop  ");
+  assert.equal(
+    store.labels.get(`${njuSession.userId}:${registered.client.clientId}`)
+      ?.deviceLabel,
+    "Office Desktop",
+  );
+
+  await authorize("");
+  assert.equal(
+    store.labels.get(`${njuSession.userId}:${registered.client.clientId}`)
+      ?.deviceLabel,
+    "Work Laptop",
+  );
+
+  const codeCount = store.codes.size;
+  await assert.rejects(
+    () => authorize("x".repeat(81)),
+    (error: unknown) => error instanceof AppError && error.code === "INVALID_INPUT",
+  );
+  assert.equal(store.codes.size, codeCount);
+});
+
+test("OAuth logout invalidates pending codes and removes device labels", async () => {
+  const store = new MemoryOAuthStore();
+  const oauth = service(store);
+  const registered = await oauth.registerClient({
+    clientName: "Laptop",
+    redirectUris: ["http://localhost:4321/callback"],
+  });
+  const verifier = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~";
+  const authorized = await oauth.authorize({
+    clientId: registered.client.clientId,
+    redirectUri: "http://localhost:4321/callback",
+    responseType: "code",
+    scope: "",
+    codeChallenge: pkceChallenge(verifier),
+    codeChallengeMethod: "S256",
+    userId: njuSession.userId,
+    deviceLabel: "Laptop",
+  });
+  const code = new URL(authorized.redirectUrl).searchParams.get("code")!;
+
+  await oauth.revokeUser(njuSession.userId);
+
+  assert.equal(store.labels.size, 0);
+  await assert.rejects(
+    () =>
+      oauth.exchangeCode({
+        clientId: registered.client.clientId,
+        code,
+        redirectUri: "http://localhost:4321/callback",
+        codeVerifier: verifier,
+      }),
+    (error: unknown) => error instanceof AppError && error.code === "INVALID_GRANT",
+  );
+});
+
+test("OAuth client revocation only clears the current user's client grant", async () => {
+  const store = new MemoryOAuthStore();
+  const oauth = service(store);
+  const first = await oauth.registerClient({
+    clientName: "First",
+    redirectUris: ["http://localhost:4321/callback"],
+  });
+  const second = await oauth.registerClient({
+    clientName: "Second",
+    redirectUris: ["http://localhost:4321/callback"],
+  });
+  const otherUser = "99999999-9999-4999-8999-999999999999";
+  const now = clock.now();
+  for (const [userId, client] of [
+    [njuSession.userId, first.client],
+    [njuSession.userId, second.client],
+    [otherUser, first.client],
+  ] as const) {
+    const familyId = `${userId}:${client.clientId}`;
+    await store.createOAuthToken({
+      id: familyId,
+      tokenHash: `token:${familyId}`,
+      kind: "access",
+      clientId: client.clientId,
+      userId,
+      scope: ["nju-academic:read"],
+      familyId,
+      expiresAt: new Date(now.getTime() + 60_000),
+      now,
+    });
+    await store.upsertOAuthClientLabel({
+      userId,
+      clientId: client.clientId,
+      deviceLabel: familyId,
+      now,
+    });
+    await store.createAuthorizationCode({
+      codeHash: `code:${familyId}`,
+      clientId: client.clientId,
+      userId,
+      redirectUri: "http://localhost:4321/callback",
+      codeChallenge: "a".repeat(43),
+      codeChallengeMethod: "S256",
+      scope: ["nju-academic:read"],
+      expiresAt: new Date(now.getTime() + 60_000),
+      now,
+    });
+  }
+
+  await oauth.revokeClient(njuSession.userId, first.client.clientId);
+
+  assert.ok(store.tokens.get(`${njuSession.userId}:${first.client.clientId}`)?.revokedAt);
+  assert.equal(store.tokens.get(`${njuSession.userId}:${second.client.clientId}`)?.revokedAt, null);
+  assert.equal(store.tokens.get(`${otherUser}:${first.client.clientId}`)?.revokedAt, null);
+  assert.ok(
+    store.codes.get(`code:${njuSession.userId}:${first.client.clientId}`)?.consumedAt,
+  );
+  assert.equal(
+    store.codes.get(`code:${njuSession.userId}:${second.client.clientId}`)?.consumedAt,
+    null,
+  );
+  assert.equal(
+    store.codes.get(`code:${otherUser}:${first.client.clientId}`)?.consumedAt,
+    null,
+  );
+  assert.equal(store.labels.has(`${njuSession.userId}:${first.client.clientId}`), false);
+  assert.equal(store.labels.has(`${njuSession.userId}:${second.client.clientId}`), true);
+  assert.equal(store.labels.has(`${otherUser}:${first.client.clientId}`), true);
+  assert.deepEqual(store.clearedCaches, [njuSession.userId]);
 });

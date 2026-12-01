@@ -17,9 +17,9 @@
 | 角色 | 顺序 |
 | --- | --- |
 | 新 Agent / 维护者 | `AGENTS.md` → `docs/AGENTS.md` → `architecture.md` → `invariants.md` |
-| 身份/受管 MCP | `managed-mcp.md` → `mcp-catalog.md` → `invariants.md` → `architecture.md` |
+| 身份/受管 MCP | `managed-mcp.md` → `mcp-catalog.md` → `oauth-grants.md` → `invariants.md` → `architecture.md` |
 | 数据面 | `data-plane.md` → `data-adapters.md` → `architecture.md` → `invariants.md` |
-| 下游 MCP 接入 | `managed-mcp.md` → `mcp-catalog.md` → `data-plane.md` |
+| 下游 MCP 接入 | `managed-mcp.md` → `mcp-catalog.md` → `oauth-grants.md` → `data-plane.md` |
 | 安全评审 | `invariants.md` → `managed-mcp.md` → `data-plane.md` |
 
 ## 3. 文档地图
@@ -31,6 +31,7 @@
 | `docs/architecture.md` | current | 模块、依赖矩阵、能力边界 |
 | `docs/managed-mcp.md` | current | 受管 MCP 身份与代理契约 |
 | `docs/mcp-catalog.md` | current | 主 MCP 的 MCP 目录、安装、工具发现与调用契约 |
+| `docs/oauth-grants.md` | current | OAuth 设备备注与单客户端撤销契约 |
 | `docs/data-plane.md` | current | 南大数据面接入契约与数据格式 |
 | `docs/data-adapters.md` | current | 数据源 adapter 接入与分块实现规范 |
 | `docs/invariants.md` | current | 安全底线 |
@@ -44,6 +45,7 @@
 | 目标模块边界和依赖矩阵 | `docs/architecture.md` |
 | 下游身份断言与代理行为 | `docs/managed-mcp.md` |
 | 可用 MCP 目录与工具发现 | `docs/mcp-catalog.md` |
+| OAuth 设备备注与单客户端撤销 | `docs/oauth-grants.md` |
 | 下游数据 resource、参数、DTO、token、错误码 | `docs/data-plane.md` |
 | 数据源 adapter 的放置、接入和测试 | `docs/data-adapters.md` |
 | 密钥、会话、OAuth、数据面安全底线 | `docs/invariants.md` |

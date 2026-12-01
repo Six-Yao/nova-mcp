@@ -4,8 +4,14 @@ import type {
   DataResourceDescriptor,
   ManagedMcp,
   OAuthClient,
+  OAuthClientGrantView,
 } from "../src/core/api.js";
-import { renderApp, renderConsent, renderDocs } from "../src/portal/api.js";
+import {
+  renderApp,
+  renderConsent,
+  renderDashboard,
+  renderDocs,
+} from "../src/portal/api.js";
 import { user } from "./helpers.js";
 
 const mcp: ManagedMcp = {
@@ -33,6 +39,12 @@ const client: OAuthClient = {
   updatedAt: new Date("2026-01-01T00:00:00Z"),
 };
 
+const clientGrant: OAuthClientGrantView = {
+  clientId: client.clientId,
+  clientName: client.clientName,
+  deviceLabel: "Work Laptop",
+};
+
 test("install page shows the principal without scope controls", () => {
   const html = renderApp({
     user: { user, njuSessionActive: true },
@@ -43,7 +55,7 @@ test("install page shows the principal without scope controls", () => {
       clientName: "test-agent",
       createdAt: new Date("2026-01-01T00:00:00Z"),
     }],
-    clients: [],
+    clients: [clientGrant],
     installations: [],
   });
 
@@ -52,6 +64,7 @@ test("install page shows the principal without scope controls", () => {
   assert.doesNotMatch(html, /nju-library:read/);
   assert.match(html, /安装给/);
   assert.match(html, /test-agent/);
+  assert.match(html, /OAuth · Work Laptop/);
 });
 
 test("consent page names the requester without a scope list", () => {
@@ -70,10 +83,30 @@ test("consent page names the requester without a scope list", () => {
 
   assert.match(html, /授权请求/);
   assert.match(html, /Codex/);
+  assert.match(html, /name="device_label" value="Codex"/);
   assert.match(html, /允许授权/);
   assert.doesNotMatch(html, /本次授予的 scope/);
   assert.doesNotMatch(html, /Scope 能力上限/);
   assert.doesNotMatch(html, /type="checkbox"/);
+});
+
+test("dashboard shows the device label and offers a single-client revoke", () => {
+  const html = renderDashboard({
+    user: { user, njuSessionActive: true },
+    installations: [],
+    agents: [],
+    clients: [clientGrant],
+    message: "授权已撤销。",
+  });
+
+  assert.match(html, /OAuth 授权/);
+  assert.match(html, /<strong>Work Laptop<\/strong>/);
+  assert.match(html, /Codex/);
+  assert.match(html, /nova_client_test/);
+  assert.match(html, /action="\/oauth\/clients\/revoke"/);
+  assert.match(html, /name="client_id" value="nova_client_test"/);
+  assert.match(html, /撤销授权/);
+  assert.match(html, /授权已撤销。/);
 });
 
 test("docs page renders the adapter resource catalog", () => {

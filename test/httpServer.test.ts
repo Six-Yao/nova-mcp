@@ -274,6 +274,7 @@ test("malformed portal cookies do not break public requests", async () => {
 
 test("OAuth consent grants all requested scopes without per-scope inputs", async () => {
   let authorizedScope: string | undefined;
+  let authorizedLabel: string | null | undefined;
   const oauthClient = {
     clientId: "client-1",
     clientSecretHash: null,
@@ -293,6 +294,7 @@ test("OAuth consent grants all requested scopes without per-scope inputs", async
       validateAuthorizeRequest: async () => oauthClient,
       authorize: async (input) => {
         authorizedScope = input.scope;
+        authorizedLabel = input.deviceLabel;
         return {
           redirectUrl:
             "https://client.example/callback?code=nova_ac_test&state=state-1",
@@ -330,6 +332,7 @@ test("OAuth consent grants all requested scopes without per-scope inputs", async
 
   const form = new URLSearchParams(authorize);
   form.set("decision", "allow");
+  form.set("device_label", "  Office   Desktop  ");
   const approved = await request(
     server,
     "POST",
@@ -343,6 +346,101 @@ test("OAuth consent grants all requested scopes without per-scope inputs", async
   );
   assert.equal(approved.statusCode, 303);
   assert.equal(authorizedScope, "nju-academic:read nju-library:read");
+  assert.equal(authorizedLabel, "  Office   Desktop  ");
+});
+
+test("OAuth client revocation requires same-origin and a portal login", async () => {
+  const crossSite = await request(
+    serverUnderTest(),
+    "POST",
+    "/oauth/clients/revoke",
+    {
+      origin: "https://evil.example",
+      "content-type": "application/x-www-form-urlencoded",
+    },
+    "client_id=nova_client_test",
+  );
+  assert.equal(crossSite.statusCode, 403);
+
+  const noLogin = await request(
+    serverUnderTest(),
+    "POST",
+    "/oauth/clients/revoke",
+    {
+      origin: "https://nova.example",
+      "content-type": "application/x-www-form-urlencoded",
+    },
+    "client_id=nova_client_test",
+  );
+  assert.equal(noLogin.statusCode, 303);
+  assert.equal(
+    noLogin.headers.location,
+    "/login?returnTo=%2Fdashboard",
+  );
+});
+
+test("OAuth client revocation clears only the current user's client", async () => {
+  let revoked: { userId: string; clientId: string } | null = null;
+  const server = serverUnderTest({
+    sessions: {
+      getUser: async () => user,
+      hasActiveSession: async () => true,
+      revokeOAuthClientGrant: async (userId, clientId) => {
+        revoked = { userId, clientId };
+      },
+    },
+  });
+  const cfg = config();
+  const cookie = `nova_portal=${new PortalCookieCodec(
+    cfg.keyRing.cookieHmac,
+    clock,
+  ).encode(user.id, 3600)}`;
+  const response = await request(
+    server,
+    "POST",
+    "/oauth/clients/revoke",
+    {
+      cookie,
+      origin: "https://nova.example",
+      "content-type": "application/x-www-form-urlencoded",
+    },
+    "client_id=nova_client_test",
+  );
+
+  assert.equal(response.statusCode, 303);
+  assert.equal(response.headers.location, "/dashboard?ok=revoked");
+  assert.deepEqual(revoked, {
+    userId: user.id,
+    clientId: "nova_client_test",
+  });
+});
+
+test("OAuth client revocation rejects a malformed client id", async () => {
+  const server = serverUnderTest({
+    sessions: {
+      getUser: async () => user,
+      hasActiveSession: async () => true,
+    },
+  });
+  const cfg = config();
+  const cookie = `nova_portal=${new PortalCookieCodec(
+    cfg.keyRing.cookieHmac,
+    clock,
+  ).encode(user.id, 3600)}`;
+  const response = await request(
+    server,
+    "POST",
+    "/oauth/clients/revoke",
+    {
+      cookie,
+      origin: "https://nova.example",
+      "content-type": "application/x-www-form-urlencoded",
+    },
+    "client_id=bad%20client",
+  );
+
+  assert.equal(response.statusCode, 400);
+  assert.equal(response.json<{ error: { code: string } }>().error.code, "INVALID_INPUT");
 });
 
 test("OAuth app install grants only scopes already authorized for the client", async () => {

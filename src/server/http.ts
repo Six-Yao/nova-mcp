@@ -26,7 +26,11 @@ import {
   type Logger,
 } from "../core/api.js";
 import type { SessionService } from "../auth/api.js";
-import type { AuthorizeRequest, OAuthService } from "../oauth/api.js";
+import {
+  isValidClientId,
+  type AuthorizeRequest,
+  type OAuthService,
+} from "../oauth/api.js";
 import {
   PortalCookieCodec,
   layout,
@@ -387,6 +391,11 @@ async function route(
     return;
   }
 
+  if (method === "POST" && url.pathname === "/oauth/clients/revoke") {
+    await handleRevokeOAuthClient(options, request, response);
+    return;
+  }
+
   if (method === "GET" && url.pathname === "/dashboard") {
     const current = await currentBrowser(options, request);
     if (!current) {
@@ -396,8 +405,12 @@ async function route(
     const [installations, agents, clients] = await Promise.all([
       options.sessions.listInstallations(current.page.user.id),
       options.sessions.listAgents(current.page.user.id),
-      options.oauth.listClientsForUser(current.page.user.id),
+      options.oauth.listClientGrantsForUser(current.page.user.id),
     ]);
+    const message =
+      url.searchParams.get("ok") === "revoked"
+        ? "授权已撤销。"
+        : undefined;
     sendHtml(
       response,
       200,
@@ -406,6 +419,7 @@ async function route(
         installations,
         agents,
         clients,
+        message,
       }),
     );
     return;
@@ -431,7 +445,7 @@ async function route(
       const [installations, agents, clients] = await Promise.all([
         options.sessions.listInstallations(current.page.user.id),
         options.sessions.listAgents(current.page.user.id),
-        options.oauth.listClientsForUser(current.page.user.id),
+        options.oauth.listClientGrantsForUser(current.page.user.id),
       ]);
       const ok = url.searchParams.get("ok");
       const message =
@@ -509,7 +523,7 @@ async function route(
         const [installations, agents, clients] = await Promise.all([
           options.sessions.listInstallations(current.page.user.id),
           options.sessions.listAgents(current.page.user.id),
-          options.oauth.listClientsForUser(current.page.user.id),
+          options.oauth.listClientGrantsForUser(current.page.user.id),
         ]);
         sendHtml(
           response,
@@ -604,6 +618,7 @@ async function handleAuthorize(
     code_challenge_method?: string | null;
   };
   let decision: string | null = null;
+  let deviceLabel: string | null = null;
   if (method === "GET") {
     values = {
       client_id: url.searchParams.get("client_id"),
@@ -620,6 +635,7 @@ async function handleAuthorize(
     }
     const form = await readForm(request);
     decision = form.get("decision");
+    deviceLabel = form.get("device_label");
     values = {
       client_id: form.get("client_id"),
       redirect_uri: form.get("redirect_uri"),
@@ -686,9 +702,38 @@ async function handleAuthorize(
   const result = await options.oauth.authorize({
     ...authorize,
     userId: current.page.user.id,
+    deviceLabel,
   });
   void state;
   redirect(response, result.redirectUrl);
+}
+
+async function handleRevokeOAuthClient(
+  options: ServerOptions,
+  request: IncomingMessage,
+  response: ServerResponse,
+): Promise<void> {
+  if (!isSameOriginRequest(request, options.config.publicBaseUrl.origin)) {
+    throw new AppError("ACCESS_DENIED", "跨站撤销请求已拒绝。");
+  }
+  const current = await currentBrowser(options, request);
+  if (!current) {
+    redirect(
+      response,
+      `/login?returnTo=${encodeURIComponent("/dashboard")}`,
+    );
+    return;
+  }
+  const form = await readForm(request);
+  const clientId = form.get("client_id") ?? "";
+  if (!isValidClientId(clientId)) {
+    throw new AppError("INVALID_INPUT", "client_id 格式不正确。");
+  }
+  await options.sessions.revokeOAuthClientGrant(
+    current.page.user.id,
+    clientId,
+  );
+  redirect(response, "/dashboard?ok=revoked");
 }
 
 async function handleToken(

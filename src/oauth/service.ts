@@ -12,6 +12,7 @@ import {
   type KeyRing,
   type Logger,
   type OAuthClient,
+  type OAuthClientGrantView,
   type SessionLookup,
 } from "../core/api.js";
 import type { Store } from "../persistence/api.js";
@@ -62,6 +63,37 @@ const AUTH_CODE_PREFIX = "nova_ac_";
 const ACCESS_PREFIX = "nova_at_";
 const REFRESH_PREFIX = "nova_rt_";
 const CLIENT_PREFIX = "nova_client_";
+const OAUTH_CLIENT_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._~-]{0,199}$/;
+const DEVICE_LABEL_MAX_LENGTH = 80;
+
+function truncateDeviceLabel(value: string, limit: number): string {
+  return Array.from(value).slice(0, limit).join("");
+}
+
+export function isValidClientId(value: string): boolean {
+  return OAUTH_CLIENT_ID_PATTERN.test(value);
+}
+
+export function normalizeDeviceLabel(
+  value: string | null | undefined,
+  clientName: string,
+): string {
+  const normalized = (value ?? "").replace(/\s+/g, " ").trim();
+  if (normalized.length === 0) {
+    const fallback = truncateDeviceLabel(
+      clientName.replace(/\s+/g, " ").trim(),
+      DEVICE_LABEL_MAX_LENGTH,
+    );
+    return fallback || "OAuth client";
+  }
+  if (Array.from(normalized).length > DEVICE_LABEL_MAX_LENGTH) {
+    throw new AppError(
+      "INVALID_INPUT",
+      `device_label 长度必须为 1–${DEVICE_LABEL_MAX_LENGTH}。`,
+    );
+  }
+  return normalized;
+}
 
 function isLoopback(hostname: string): boolean {
   return (
@@ -190,7 +222,9 @@ export class OAuthService {
     return client;
   }
 
-  async authorize(input: AuthorizeRequest & { userId: string }): Promise<AuthorizeResult> {
+  async authorize(
+    input: AuthorizeRequest & { userId: string; deviceLabel?: string | null },
+  ): Promise<AuthorizeResult> {
     const client = await this.validateAuthorizeRequest(input);
     let scopes: string[];
     try {
@@ -198,19 +232,28 @@ export class OAuthService {
     } catch {
       throw new AppError("INVALID_REQUEST", "授权 scope 格式不正确。");
     }
+    const deviceLabel = normalizeDeviceLabel(input.deviceLabel, client.clientName);
     await this.options.sessionLookup.requireActive(input.userId);
     const now = this.options.clock.now();
     const code = AUTH_CODE_PREFIX + randomToken(32);
-    await this.store.createAuthorizationCode({
-      codeHash: hmacToken(this.options.keyRing.tokenHmac, code),
-      clientId: client.clientId,
-      userId: input.userId,
-      redirectUri: input.redirectUri,
-      codeChallenge: input.codeChallenge,
-      codeChallengeMethod: "S256",
-      scope: scopes,
-      expiresAt: new Date(now.getTime() + this.options.codeTtlSeconds * 1000),
-      now,
+    await this.store.withTransaction(async (store) => {
+      await store.upsertOAuthClientLabel({
+        userId: input.userId,
+        clientId: client.clientId,
+        deviceLabel,
+        now,
+      });
+      await store.createAuthorizationCode({
+        codeHash: hmacToken(this.options.keyRing.tokenHmac, code),
+        clientId: client.clientId,
+        userId: input.userId,
+        redirectUri: input.redirectUri,
+        codeChallenge: input.codeChallenge,
+        codeChallengeMethod: "S256",
+        scope: scopes,
+        expiresAt: new Date(now.getTime() + this.options.codeTtlSeconds * 1000),
+        now,
+      });
     });
     const redirect = new URL(input.redirectUri);
     redirect.searchParams.set("code", code);
@@ -400,19 +443,31 @@ export class OAuthService {
   }
 
   async revokeUser(userId: string): Promise<void> {
-    await this.store.revokeOAuthTokensForUser(userId, this.options.clock.now());
+    const now = this.options.clock.now();
+    await this.store.withTransaction(async (store) => {
+      await store.revokeOAuthTokensForUser(userId, now);
+      await store.invalidateAuthorizationCodesForUser(userId, now);
+      await store.deleteOAuthClientLabelsForUser(userId);
+    });
   }
 
   async revokeClient(userId: string, clientId: string): Promise<void> {
-    await this.store.revokeOAuthTokensForClient(
-      userId,
-      clientId,
-      this.options.clock.now(),
-    );
+    if (!isValidClientId(clientId)) {
+      throw new AppError("INVALID_INPUT", "client_id 格式不正确。");
+    }
+    const now = this.options.clock.now();
+    await this.store.withTransaction(async (store) => {
+      await store.revokeOAuthTokensForClient(userId, clientId, now);
+      await store.invalidateAuthorizationCodesForClient(userId, clientId, now);
+      await store.deleteOAuthClientLabel(userId, clientId);
+    });
+    await this.store.deleteCacheForUser(userId);
   }
 
-  async listClientsForUser(userId: string): Promise<OAuthClient[]> {
-    return this.store.listOAuthClientsForUser(userId);
+  async listClientGrantsForUser(
+    userId: string,
+  ): Promise<OAuthClientGrantView[]> {
+    return this.store.listOAuthClientGrantsForUser(userId);
   }
 
   async authorizedScopes(userId: string, clientId: string): Promise<string[]> {

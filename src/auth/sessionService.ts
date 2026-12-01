@@ -392,6 +392,15 @@ export class SessionService implements SessionLookup {
     await this.options.oauthAdmin?.revokeUser(userId);
   }
 
+  async revokeOAuthClientGrant(userId: string, clientId: string): Promise<void> {
+    await this.store.revokeManagedMcpForOAuthClient({
+      userId,
+      clientId,
+      now: this.options.clock.now(),
+    });
+    await this.options.oauthAdmin?.revokeClient(userId, clientId);
+  }
+
   async status(context: AuthContext): Promise<Record<string, unknown>> {
     return {
       authenticated: true,

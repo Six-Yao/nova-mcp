@@ -78,3 +78,46 @@ test("logout revokes NJU, Agent, OAuth and managed MCP state", async () => {
     `oauth:${user.id}`,
   ]);
 });
+
+test("single OAuth client revocation clears its managed MCP state", async () => {
+  const calls: string[] = [];
+  const store = {
+    revokeManagedMcpForOAuthClient: async (input: {
+      userId: string;
+      clientId: string;
+    }) => {
+      calls.push(`managed:${input.userId}:${input.clientId}`);
+    },
+  } as unknown as Store;
+  const sessions = new SessionService({
+    store,
+    cas: {
+      login: async () => {
+        throw new Error("unused");
+      },
+      check: async () => {
+        throw new Error("unused");
+      },
+    },
+    keyRing,
+    clock,
+    logger: createSilentLogger(),
+    assertionIssuer: "https://nova.example",
+    assertionTtlSeconds: 300,
+    dataTokenTtlSeconds: 90,
+    agentSessionTtlSeconds: 3600,
+    oauthAdmin: {
+      revokeUser: async () => undefined,
+      revokeClient: async (userId, clientId) => {
+        calls.push(`oauth:${userId}:${clientId}`);
+      },
+    },
+  });
+
+  await sessions.revokeOAuthClientGrant(user.id, "nova_client_test");
+
+  assert.deepEqual(calls, [
+    `managed:${user.id}:nova_client_test`,
+    `oauth:${user.id}:nova_client_test`,
+  ]);
+});

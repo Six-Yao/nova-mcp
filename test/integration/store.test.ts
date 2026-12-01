@@ -176,3 +176,170 @@ test(
     }
   },
 );
+
+test(
+  "OAuth device labels are user-scoped and client revocation clears grants",
+  { skip: databaseUrl ? false : "TEST_DATABASE_URL is not set" },
+  async () => {
+    const pool = createPool(databaseUrl!);
+    const store = createStore(pool);
+    try {
+      await runMigrations(pool, { logger: createSilentLogger() });
+      const now = new Date();
+      const userA = await store.findOrCreateUser({
+        njuSub: `oauth-a-${randomId()}`,
+        identity: {},
+        now,
+      });
+      const userB = await store.findOrCreateUser({
+        njuSub: `oauth-b-${randomId()}`,
+        identity: {},
+        now,
+      });
+      const client = await store.createOAuthClient({
+        clientId: `nova_client_${randomId()}`,
+        clientSecretHash: null,
+        clientName: "Shared Name",
+        redirectUris: ["http://localhost:3000/cb"],
+        grantTypes: ["authorization_code", "refresh_token"],
+        tokenEndpointAuthMethod: "none",
+        now,
+      });
+      await store.upsertOAuthClientLabel({
+        userId: userA.id,
+        clientId: client.clientId,
+        deviceLabel: "User A Laptop",
+        now,
+      });
+      await store.upsertOAuthClientLabel({
+        userId: userB.id,
+        clientId: client.clientId,
+        deviceLabel: "User B Desktop",
+        now,
+      });
+      await store.createOAuthToken({
+        id: randomId(),
+        tokenHash: hmacToken(keyRing.tokenHmac, `label-token-${randomId()}`),
+        kind: "access",
+        clientId: client.clientId,
+        userId: userA.id,
+        scope: ["nju-academic:read"],
+        familyId: randomId(),
+        expiresAt: new Date(now.getTime() + 60_000),
+        now,
+      });
+      await store.createOAuthToken({
+        id: randomId(),
+        tokenHash: hmacToken(keyRing.tokenHmac, `label-token-${randomId()}`),
+        kind: "access",
+        clientId: client.clientId,
+        userId: userB.id,
+        scope: ["nju-academic:read"],
+        familyId: randomId(),
+        expiresAt: new Date(now.getTime() + 60_000),
+        now,
+      });
+      assert.deepEqual(await store.listOAuthClientGrantsForUser(userA.id), [{
+        clientId: client.clientId,
+        clientName: "Shared Name",
+        deviceLabel: "User A Laptop",
+      }]);
+      assert.deepEqual(await store.listOAuthClientGrantsForUser(userB.id), [{
+        clientId: client.clientId,
+        clientName: "Shared Name",
+        deviceLabel: "User B Desktop",
+      }]);
+
+      const codeHash = hmacToken(keyRing.tokenHmac, `label-code-${randomId()}`);
+      await store.createAuthorizationCode({
+        codeHash,
+        clientId: client.clientId,
+        userId: userA.id,
+        redirectUri: "http://localhost:3000/cb",
+        codeChallenge: "a".repeat(43),
+        codeChallengeMethod: "S256",
+        scope: ["nju-academic:read"],
+        expiresAt: new Date(now.getTime() + 60_000),
+        now,
+      });
+      await store.invalidateAuthorizationCodesForClient(
+        userA.id,
+        client.clientId,
+        now,
+      );
+      assert.equal(
+        await store.consumeAuthorizationCode({
+          codeHash,
+          clientId: client.clientId,
+          redirectUri: "http://localhost:3000/cb",
+          now,
+        }),
+        null,
+      );
+
+      const mcp = await store.upsertManagedMcp({
+        slug: `oauth-revoke-${randomId().slice(0, 8)}`,
+        name: "OAuth Revoke",
+        audience: `oauth-revoke-${randomId()}`,
+        upstreamUrl: "https://upstream.example/mcp",
+        description: "",
+        allowedScopes: ["nju-academic:read"],
+        requiredAttributes: {},
+        status: "published",
+        now,
+      });
+      const principal = { kind: "oauth_client" as const, id: client.clientId };
+      const installA = await store.upsertInstallation({
+        userId: userA.id,
+        principal,
+        managedMcpId: mcp.id,
+        scopes: ["nju-academic:read"],
+        now,
+      });
+      const installB = await store.upsertInstallation({
+        userId: userB.id,
+        principal,
+        managedMcpId: mcp.id,
+        scopes: ["nju-academic:read"],
+        now,
+      });
+      const sessionA = `session-a-${randomId()}`;
+      const sessionB = `session-b-${randomId()}`;
+      const expiresAt = new Date(now.getTime() + 60_000);
+      for (const [userId, installationId, sessionHash] of [
+        [userA.id, installA.id, sessionA],
+        [userB.id, installB.id, sessionB],
+      ] as const) {
+        await store.putManagedSession({
+          sessionHash,
+          managedMcpId: mcp.id,
+          installationId,
+          userId,
+          principal,
+          upstreamSessionEnvelope: "v1.test",
+          expiresAt,
+          now,
+        });
+      }
+
+      await store.revokeManagedMcpForOAuthClient({
+        userId: userA.id,
+        clientId: client.clientId,
+        now,
+      });
+
+      assert.ok((await store.getInstallationById(installA.id))?.revokedAt);
+      assert.equal((await store.getInstallationById(installB.id))?.revokedAt, null);
+      assert.ok((await store.getManagedSessionByHash(sessionA))?.revokedAt);
+      assert.equal((await store.getManagedSessionByHash(sessionB))?.revokedAt, null);
+
+      await store.deleteOAuthClientLabel(userA.id, client.clientId);
+      assert.equal(
+        (await store.listOAuthClientGrantsForUser(userA.id))[0]?.deviceLabel,
+        "Shared Name",
+      );
+    } finally {
+      await store.close();
+    }
+  },
+);

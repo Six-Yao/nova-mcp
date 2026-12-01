@@ -113,6 +113,20 @@ export interface OAuthClient {
   updatedAt: Date;
 }
 
+export interface OAuthClientLabel {
+  userId: UserId;
+  clientId: string;
+  deviceLabel: string;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface OAuthClientGrantView {
+  clientId: string;
+  clientName: string;
+  deviceLabel: string;
+}
+
 export interface OAuthAuthorizationCode {
   codeHash: string;
   clientId: string;

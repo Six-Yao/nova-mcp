@@ -11,6 +11,8 @@ import {
   type NjuIdentity,
   type OAuthAuthorizationCode,
   type OAuthClient,
+  type OAuthClientGrantView,
+  type OAuthClientLabel,
   type OAuthTokenRecord,
   type Principal,
   type StoredNjuSession,
@@ -78,6 +80,20 @@ interface OAuthClientRow extends QueryResultRow {
   token_endpoint_auth_method: OAuthClient["tokenEndpointAuthMethod"];
   created_at: Date;
   updated_at: Date;
+}
+
+interface OAuthClientLabelRow extends QueryResultRow {
+  user_id: string;
+  client_id: string;
+  device_label: string;
+  created_at: Date;
+  updated_at: Date;
+}
+
+interface OAuthClientGrantRow extends QueryResultRow {
+  client_id: string;
+  client_name: string;
+  device_label: string;
 }
 
 interface AuthorizationCodeRow extends QueryResultRow {
@@ -225,6 +241,16 @@ function oauthClientOf(row: OAuthClientRow): OAuthClient {
     redirectUris: row.redirect_uris,
     grantTypes: row.grant_types,
     tokenEndpointAuthMethod: row.token_endpoint_auth_method,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+function oauthClientLabelOf(row: OAuthClientLabelRow): OAuthClientLabel {
+  return {
+    userId: row.user_id,
+    clientId: row.client_id,
+    deviceLabel: row.device_label,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -679,16 +705,25 @@ export class PostgresStore implements Store {
     return result.rows[0] ? oauthClientOf(result.rows[0]) : null;
   }
 
-  async listOAuthClientsForUser(userId: string): Promise<OAuthClient[]> {
-    const result = await this.query<OAuthClientRow>(
-      `SELECT DISTINCT c.*
+  async listOAuthClientGrantsForUser(
+    userId: string,
+  ): Promise<OAuthClientGrantView[]> {
+    const result = await this.query<OAuthClientGrantRow>(
+      `SELECT DISTINCT c.client_id, c.client_name, c.created_at,
+              COALESCE(l.device_label, c.client_name) AS device_label
        FROM nova.oauth_clients c
        JOIN nova.oauth_tokens t ON t.client_id = c.client_id
+       LEFT JOIN nova.oauth_client_labels l
+         ON l.user_id = $1 AND l.client_id = c.client_id
        WHERE t.user_id = $1 AND t.revoked_at IS NULL AND t.expires_at > now()
        ORDER BY c.created_at`,
       [userId],
     );
-    return result.rows.map(oauthClientOf);
+    return result.rows.map((row) => ({
+      clientId: row.client_id,
+      clientName: row.client_name,
+      deviceLabel: row.device_label,
+    }));
   }
 
   async userHasOAuthClient(userId: string, clientId: string): Promise<boolean> {
@@ -700,6 +735,38 @@ export class PostgresStore implements Store {
       [userId, clientId],
     );
     return (result.rowCount ?? 0) > 0;
+  }
+
+  async upsertOAuthClientLabel(input: {
+    userId: string;
+    clientId: string;
+    deviceLabel: string;
+    now: Date;
+  }): Promise<OAuthClientLabel> {
+    const result = await this.query<OAuthClientLabelRow>(
+      `INSERT INTO nova.oauth_client_labels
+         (user_id, client_id, device_label, created_at, updated_at)
+       VALUES ($1, $2, $3, $4, $4)
+       ON CONFLICT (user_id, client_id) DO UPDATE
+         SET device_label = EXCLUDED.device_label,
+             updated_at = EXCLUDED.updated_at
+       RETURNING *`,
+      [input.userId, input.clientId, input.deviceLabel, input.now],
+    );
+    return oauthClientLabelOf(result.rows[0]!);
+  }
+
+  async deleteOAuthClientLabel(userId: string, clientId: string): Promise<void> {
+    await this.query(
+      "DELETE FROM nova.oauth_client_labels WHERE user_id = $1 AND client_id = $2",
+      [userId, clientId],
+    );
+  }
+
+  async deleteOAuthClientLabelsForUser(userId: string): Promise<void> {
+    await this.query("DELETE FROM nova.oauth_client_labels WHERE user_id = $1", [
+      userId,
+    ]);
   }
 
   async listOAuthGrantScopes(
@@ -896,6 +963,29 @@ export class PostgresStore implements Store {
     );
   }
 
+  async invalidateAuthorizationCodesForUser(
+    userId: string,
+    now: Date,
+  ): Promise<void> {
+    await this.query(
+      `UPDATE nova.oauth_authorization_codes SET consumed_at = $2
+       WHERE user_id = $1 AND consumed_at IS NULL`,
+      [userId, now],
+    );
+  }
+
+  async invalidateAuthorizationCodesForClient(
+    userId: string,
+    clientId: string,
+    now: Date,
+  ): Promise<void> {
+    await this.query(
+      `UPDATE nova.oauth_authorization_codes SET consumed_at = $3
+       WHERE user_id = $1 AND client_id = $2 AND consumed_at IS NULL`,
+      [userId, clientId, now],
+    );
+  }
+
   async revokeOAuthTokenFamily(familyId: string, now: Date): Promise<void> {
     await this.query(
       `UPDATE nova.oauth_tokens SET revoked_at = $2
@@ -1046,6 +1136,28 @@ export class PostgresStore implements Store {
         `UPDATE nova.managed_mcp_sessions
          SET revoked_at = $2 WHERE installation_id = $1 AND revoked_at IS NULL`,
         [id, now],
+      );
+    });
+  }
+
+  async revokeManagedMcpForOAuthClient(input: {
+    userId: string;
+    clientId: string;
+    now: Date;
+  }): Promise<void> {
+    await this.maybeTransaction(async (store) => {
+      const tx = store as PostgresStore;
+      await tx.query(
+        `UPDATE nova.managed_mcp_installations SET revoked_at = $3
+         WHERE user_id = $1 AND principal_kind = 'oauth_client'
+           AND principal_id = $2 AND revoked_at IS NULL`,
+        [input.userId, input.clientId, input.now],
+      );
+      await tx.query(
+        `UPDATE nova.managed_mcp_sessions SET revoked_at = $3
+         WHERE user_id = $1 AND principal_kind = 'oauth_client'
+           AND principal_id = $2 AND revoked_at IS NULL`,
+        [input.userId, input.clientId, input.now],
       );
     });
   }

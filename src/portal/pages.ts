@@ -5,6 +5,7 @@ import {
   type ManagedMcp,
   type ManagedMcpInstallation,
   type OAuthClient,
+  type OAuthClientGrantView,
   type User,
 } from "../core/api.js";
 
@@ -16,6 +17,12 @@ export interface InstallationView {
 export interface PageUser {
   user: User;
   njuSessionActive: boolean;
+}
+
+function defaultDeviceLabel(clientName: string): string {
+  return Array.from(clientName.replace(/\s+/g, " ").trim())
+    .slice(0, 80)
+    .join("");
 }
 
 const STYLE = `
@@ -222,7 +229,8 @@ export function renderDashboard(input: {
   user: PageUser;
   installations: InstallationView[];
   agents: Agent[];
-  clients: OAuthClient[];
+  clients: OAuthClientGrantView[];
+  message?: string;
 }): string {
   const installs =
     input.installations.length === 0
@@ -239,15 +247,19 @@ export function renderDashboard(input: {
           .join("")}</table>`;
   const clients =
     input.clients.length === 0
-      ? `<p class="muted">暂无 OAuth 客户端。</p>`
+      ? `<p class="muted">暂无 OAuth 授权。</p>`
       : input.clients
           .map(
             (client) =>
-              `<div class="row" style="margin:8px 0"><code>${escapeHtml(client.clientName)}</code><span class="small muted">${escapeHtml(client.clientId)}</span></div>`,
+              `<div class="spread" style="padding:12px 0;border-bottom:1px solid var(--line)">
+  <div><strong>${escapeHtml(client.deviceLabel)}</strong><p class="small muted" style="margin:2px 0 0">${escapeHtml(client.clientName)} · <code>${escapeHtml(client.clientId)}</code></p></div>
+  <form method="post" action="/oauth/clients/revoke"><input type="hidden" name="client_id" value="${escapeHtml(client.clientId)}"><button class="danger" type="submit">撤销授权</button></form>
+</div>`,
           )
           .join("");
   return layout(
     `<h1>控制台</h1>
+${input.message ? `<div class="notice">${escapeHtml(input.message)}</div>` : ""}
 <div class="card">
   <div class="spread">
     <div><h3 style="margin:0">${escapeHtml(input.user.user.njuSub)}</h3><p class="muted small" style="margin:4px 0 0">Nova 用户 ${escapeHtml(input.user.user.id)}</p></div>
@@ -258,7 +270,7 @@ export function renderDashboard(input: {
 <h2>已安装 MCP</h2>${installs}
 <h2>Agent</h2>
 ${input.agents.length === 0 ? `<p class="muted">暂无 Agent 身份。</p>` : input.agents.map((agent) => `<div class="row" style="margin:8px 0"><span>${escapeHtml(agent.clientName)}</span><code class="small">${escapeHtml(agent.id)}</code></div>`).join("")}
-<h2>OAuth 客户端</h2>${clients}`,
+<h2>OAuth 授权</h2>${clients}`,
     { title: "控制台", user: input.user },
   );
 }
@@ -267,7 +279,7 @@ export function renderApp(input: {
   user: PageUser;
   mcp: ManagedMcp;
   agents: Agent[];
-  clients: OAuthClient[];
+  clients: OAuthClientGrantView[];
   installations: InstallationView[];
   message?: string;
 }): string {
@@ -280,7 +292,7 @@ export function renderApp(input: {
     ...input.clients.map((client) => ({
       kind: "oauth_client" as const,
       id: client.clientId,
-      label: `OAuth · ${client.clientName}`,
+      label: `OAuth · ${client.deviceLabel}`,
     })),
   ];
   const options = principals
@@ -339,6 +351,9 @@ export function renderConsent(input: {
   <p class="consent-label">授权请求</p>
   <h1 class="consent-client">${escapeHtml(input.client.clientName)}</h1>
   <p class="lead consent-copy">请求使用你的南京大学身份连接 Nova。</p>
+  <label for="device_label">设备备注</label>
+  <input id="device_label" name="device_label" value="${escapeHtml(defaultDeviceLabel(input.client.clientName))}">
+  <p class="small muted">用于在控制台区分同名客户端、设备或工作区。</p>
   ${input.error ? `<div class="notice error">${escapeHtml(input.error)}</div>` : ""}
   <p class="muted">授权后，它只能访问你已安装的 MCP。数据由子 MCP 按需调用，Nova 不会把密码、CASTGC 或门户 Cookie 交给它。</p>
   <div class="consent-actions">

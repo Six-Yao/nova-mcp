@@ -61,9 +61,12 @@ code:
 2. refresh token 严格轮换：旧值在事务中吊销；重放旧值失败。
 3. 每个 access token 校验都要求用户仍有活跃 NJU 会话；CAS 失效后 refresh 不能无限
    续命。
-4. 退出登录会吊销该用户所有 OAuth token 和 Agent 绑定，清 NJU 会话与缓存，并软撤销
-   全部受管 MCP 安装及其代理会话；重新授权后必须重新安装。
-5. scope 只能收窄，不能在 token、refresh 或断言签发时静默扩大。
+4. 退出登录会吊销该用户所有 OAuth token 和 Agent 绑定，失效全部未兑换授权码，删除
+   设备备注，清 NJU 会话与缓存，并软撤销全部受管 MCP 安装及其代理会话；重新授权后
+   必须重新安装。
+5. 单客户端撤销只作用于当前用户和指定 `client_id`；清理范围见
+   [`oauth-grants.md`](./oauth-grants.md)。
+6. scope 只能收窄，不能在 token、refresh 或断言签发时静默扩大。
 
 ## 受管 MCP
 

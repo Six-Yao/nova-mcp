@@ -15,6 +15,7 @@
 | `architecture.md` | 目标模块、依赖矩阵、能力边界 |
 | `managed-mcp.md` | 受管 MCP 身份与代理契约 |
 | `mcp-catalog.md` | 主 MCP 的 MCP 目录、安装、工具发现与调用契约 |
+| `oauth-grants.md` | OAuth 设备备注与单客户端撤销契约 |
 | `data-plane.md` | 南大数据面契约 |
 | `data-adapters.md` | 数据源 adapter 接入与分块实现规范 |
 | `invariants.md` | 密钥、会话、OAuth、受管 MCP、数据面、数据库、HTTP 的安全底线 |

@@ -8,6 +8,8 @@ import type {
   NjuIdentity,
   OAuthAuthorizationCode,
   OAuthClient,
+  OAuthClientGrantView,
+  OAuthClientLabel,
   OAuthTokenRecord,
   Principal,
   StoredNjuSession,
@@ -117,8 +119,16 @@ export interface Store {
     now: Date;
   }): Promise<OAuthClient>;
   getOAuthClient(clientId: string): Promise<OAuthClient | null>;
-  listOAuthClientsForUser(userId: string): Promise<OAuthClient[]>;
+  listOAuthClientGrantsForUser(userId: string): Promise<OAuthClientGrantView[]>;
   userHasOAuthClient(userId: string, clientId: string): Promise<boolean>;
+  upsertOAuthClientLabel(input: {
+    userId: string;
+    clientId: string;
+    deviceLabel: string;
+    now: Date;
+  }): Promise<OAuthClientLabel>;
+  deleteOAuthClientLabel(userId: string, clientId: string): Promise<void>;
+  deleteOAuthClientLabelsForUser(userId: string): Promise<void>;
   listOAuthGrantScopes(
     userId: string,
     clientId: string,
@@ -181,6 +191,12 @@ export interface Store {
     clientId: string,
     now: Date,
   ): Promise<void>;
+  invalidateAuthorizationCodesForUser(userId: string, now: Date): Promise<void>;
+  invalidateAuthorizationCodesForClient(
+    userId: string,
+    clientId: string,
+    now: Date,
+  ): Promise<void>;
   revokeOAuthTokenFamily(familyId: string, now: Date): Promise<void>;
 
   upsertManagedMcp(input: {
@@ -214,6 +230,11 @@ export interface Store {
   ): Promise<ManagedMcpInstallation | null>;
   getInstallationById(id: string): Promise<ManagedMcpInstallation | null>;
   revokeInstallation(id: string, now: Date): Promise<void>;
+  revokeManagedMcpForOAuthClient(input: {
+    userId: string;
+    clientId: string;
+    now: Date;
+  }): Promise<void>;
   listInstallationsForUser(userId: string): Promise<UserInstallation[]>;
 
   putManagedSession(input: {
