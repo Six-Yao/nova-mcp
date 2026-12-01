@@ -384,6 +384,10 @@ export class SessionService implements SessionLookup {
     const now = this.options.clock.now();
     await this.store.revokeNjuSessions(userId, now);
     await this.store.revokeAgentSessionsForUser(userId, now);
+    const installations = await this.store.listInstallationsForUser(userId);
+    for (const { installation } of installations) {
+      await this.store.revokeInstallation(installation.id, now);
+    }
     await this.store.deleteCacheForUser(userId);
     await this.options.oauthAdmin?.revokeUser(userId);
   }

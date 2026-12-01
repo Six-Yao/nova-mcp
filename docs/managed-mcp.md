@@ -108,6 +108,9 @@ nova.users 1:n nova.managed_mcp_installations
 `client_id`，不能冒充另一个客户端；Agent session token 绑定单个 transport session，
 不能用于另一个 Agent。
 
+退出登录是用户级清理：除 NJU 会话、OAuth token 和 Agent binding 外，还会软撤销该
+用户全部受管 MCP 安装及其代理会话。重新授权后需要重新安装 MCP。
+
 断言的 `agent_id` 也是稳定 principal：Agent 为 `nova.agents.id`，OAuth 为
 `oauth:<client_id>`。不要把它当作学号或短期会话 ID。
 

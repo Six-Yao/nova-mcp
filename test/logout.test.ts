@@ -1,0 +1,80 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  createKeyRing,
+  createSilentLogger,
+} from "../src/core/api.js";
+import { SessionService } from "../src/auth/api.js";
+import type { Store, UserInstallation } from "../src/persistence/api.js";
+import { installation, user } from "./helpers.js";
+
+const clock = { now: () => new Date("2026-01-01T00:00:00Z") };
+const keyRing = createKeyRing(Buffer.alloc(32, 7));
+
+test("logout revokes NJU, Agent, OAuth and managed MCP state", async () => {
+  const calls: string[] = [];
+  const installations = [
+    {
+      installation: { ...installation, id: "installation-1" },
+      managedMcp: {},
+    },
+    {
+      installation: { ...installation, id: "installation-2" },
+      managedMcp: {},
+    },
+  ] as unknown as UserInstallation[];
+  const store = {
+    revokeNjuSessions: async (userId: string) => {
+      calls.push(`nju:${userId}`);
+    },
+    revokeAgentSessionsForUser: async (userId: string) => {
+      calls.push(`agents:${userId}`);
+    },
+    listInstallationsForUser: async (userId: string) => {
+      calls.push(`list-installations:${userId}`);
+      return installations;
+    },
+    revokeInstallation: async (id: string) => {
+      calls.push(`installation:${id}`);
+    },
+    deleteCacheForUser: async (userId: string) => {
+      calls.push(`cache:${userId}`);
+    },
+  } as unknown as Store;
+  const sessions = new SessionService({
+    store,
+    cas: {
+      login: async () => {
+        throw new Error("unused");
+      },
+      check: async () => {
+        throw new Error("unused");
+      },
+    },
+    keyRing,
+    clock,
+    logger: createSilentLogger(),
+    assertionIssuer: "https://nova.example",
+    assertionTtlSeconds: 300,
+    dataTokenTtlSeconds: 90,
+    agentSessionTtlSeconds: 3600,
+    oauthAdmin: {
+      revokeUser: async (userId) => {
+        calls.push(`oauth:${userId}`);
+      },
+      revokeClient: async () => undefined,
+    },
+  });
+
+  await sessions.logout(user.id);
+
+  assert.deepEqual(calls, [
+    `nju:${user.id}`,
+    `agents:${user.id}`,
+    `list-installations:${user.id}`,
+    "installation:installation-1",
+    "installation:installation-2",
+    `cache:${user.id}`,
+    `oauth:${user.id}`,
+  ]);
+});
