@@ -38,6 +38,7 @@ const STYLE = `
   --warn:#8a4b08;
   --warn-soft:#fff7e8;
   --shadow:0 18px 60px rgba(23,32,51,.08);
+  --shadow-soft:0 10px 30px rgba(23,32,51,.06);
 }
 @media (prefers-color-scheme:dark){
   :root{
@@ -60,6 +61,7 @@ const STYLE = `
     --warn:#f0c17c;
     --warn-soft:#2b2213;
     --shadow:0 18px 60px rgba(0,0,0,.28);
+    --shadow-soft:0 10px 30px rgba(0,0,0,.18);
   }
 }
 *{box-sizing:border-box}
@@ -86,9 +88,11 @@ button,a,select,input,summary{outline:none}
 .nav-links a{padding:7px 11px;border-radius:9px;color:var(--ink-soft);font-size:14px;font-weight:600}
 .nav-links a:hover{background:var(--surface-soft);text-decoration:none}
 .nav-links a.active{background:var(--brand-soft);color:var(--brand)}
-.nav-links a.external{display:inline-flex;align-items:center;gap:5px;color:var(--muted)}
-.nav-links a.external svg{width:13px;height:13px}
-.account-link{margin-left:auto;padding:7px 12px;border:1px solid var(--line-strong);border-radius:999px;color:var(--ink-soft);font-size:14px;font-weight:650}
+.nav-actions{display:flex;align-items:center;gap:10px;margin-left:auto}
+.nav-actions a.external{display:inline-flex;align-items:center;gap:5px;padding:7px 4px;color:var(--muted);font-size:14px;font-weight:600}
+.nav-actions a.external:hover{color:var(--brand);text-decoration:none}
+.nav-actions a.external svg{width:13px;height:13px}
+.account-link{padding:7px 12px;border:1px solid var(--line-strong);border-radius:999px;color:var(--ink-soft);font-size:14px;font-weight:650}
 .account-link:hover{text-decoration:none;border-color:var(--brand);color:var(--brand)}
 main{max-width:var(--content-max);margin:0 auto;padding:48px var(--gutter) 88px}
 main.dashboard{max-width:var(--content-max)}
@@ -212,8 +216,10 @@ tbody tr:hover{background:var(--surface-soft)}
 .doc-nav span{display:block;color:var(--muted);font-size:12px;margin-bottom:2px}
 .dashboard-grid{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:44px;align-items:start}
 .dashboard-main{min-width:0}
-.dashboard-side{position:sticky;top:88px;display:grid;gap:28px}
+.dashboard-side{position:sticky;top:88px;display:grid;gap:28px;padding:24px;background:var(--surface);border-radius:18px;box-shadow:var(--shadow-soft)}
 .panel{border-top:1px solid var(--line);padding-top:20px}
+.dashboard-side .panel:first-child{border-top:0;padding-top:0}
+.dashboard-main>.section-head:first-child{margin-top:24px}
 .panel h2,.panel h3{margin:0 0 14px}
 .panel h2{font-size:19px}
 .install-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(220px,300px);gap:22px;align-items:center;padding:18px 0;border-bottom:1px solid var(--line)}
@@ -243,7 +249,6 @@ tbody tr:hover{background:var(--surface-soft)}
 footer{max-width:var(--content-max);margin:0 auto;padding:26px var(--gutter) 42px;border-top:1px solid var(--line);color:var(--muted);font-size:13px}
 footer a{color:var(--muted)}
 .footer-main{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
-.footer-links{display:flex;align-items:center;gap:16px;flex-wrap:wrap}
 .footer-note{margin:12px 0 0;max-width:760px}
 @media (max-width:1080px){
   .docs-shell{grid-template-columns:190px minmax(0,1fr)}
@@ -253,7 +258,7 @@ footer a{color:var(--muted)}
 @media (max-width:820px){
   .site-nav{height:auto;min-height:60px;padding-block:10px;flex-wrap:wrap;gap:10px 14px}
   .nav-links{order:3;width:100%;margin-left:0;overflow-x:auto}
-  .account-link{margin-left:auto}
+  .nav-actions{margin-left:auto}
   main{padding-top:34px}
   .hero{padding:30px 14px 42px;border-radius:22px}
   .dashboard-grid{grid-template-columns:1fr;gap:32px}
@@ -313,12 +318,12 @@ export function layout(content: string, options: LayoutOptions): string {
   const nav = [
     user ? navLink("dashboard", "/dashboard", "控制台", active) : "",
     navLink("docs", "/docs", "接入文档", active),
-    `<a class="external" href="${GITHUB_URL}" target="_blank" rel="noopener noreferrer" aria-label="在 GitHub 查看 Nova">GitHub${EXTERNAL_ICON}</a>`,
   ].join("");
   const account =
     user || active === "login"
       ? ""
       : `<a class="account-link" href="/login">登录</a>`;
+  const actions = `<div class="nav-actions"><a class="external" href="${GITHUB_URL}" target="_blank" rel="noopener noreferrer" aria-label="在 GitHub 查看 Nova">GitHub${EXTERNAL_ICON}</a>${account}</div>`;
   const mainClass =
     options.width === "docs" ? "docs" : options.width === "dashboard" ? "dashboard" : "";
   return `<!doctype html>
@@ -336,18 +341,13 @@ export function layout(content: string, options: LayoutOptions): string {
     <nav class="site-nav" aria-label="主导航">
       <a class="brand" href="/"${active === "home" ? ` aria-current="page"` : ""}>${BRAND_MARK}<span>Nova</span></a>
       <div class="nav-links">${nav}</div>
-      ${account}
+      ${actions}
     </nav>
   </header>
   <main id="main"${mainClass ? ` class="${mainClass}"` : ""}>${content}</main>
   <footer>
     <div class="footer-main">
       <span>Nova v${escapeHtml(NOVA_VERSION)}</span>
-      <nav class="footer-links" aria-label="页脚">
-        <a href="/docs">接入文档</a>
-        <a href="/docs/api">API</a>
-        <a href="${GITHUB_URL}" target="_blank" rel="noopener noreferrer">GitHub</a>
-      </nav>
     </div>
     <p class="footer-note">Nova 只负责身份与会话代理。下游不会收到密码、CASTGC 或门户 Cookie。</p>
   </footer>

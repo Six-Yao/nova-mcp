@@ -180,6 +180,7 @@ export interface DataResourceDescriptor {
   scope: string;
   params: string[];
   description: string;
+  dataExample: unknown;
 }
 
 export interface DataEnvelope<T = unknown> {

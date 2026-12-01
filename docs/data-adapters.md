@@ -47,7 +47,8 @@ read({ userId, resource, params })
 ```
 
 每个 resource descriptor 声明 `namespace`、`resource`、`schema`、`version`、
-`scope`、`params`、`description`。
+`scope`、`params`、`description` 和 `dataExample`。`dataExample` 是脱敏的固定示例，
+只用于门户 API 文档展示 `data` 结构，不进入发现端点，也不代表真实用户数据。
 
 adapter 可以做：
 

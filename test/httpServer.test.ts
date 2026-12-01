@@ -575,6 +575,7 @@ test("documentation routes render separate task pages", async () => {
         scope: "nju-academic:read",
         params: ["term"],
         description: "课程表",
+        dataExample: { courses: [] },
       }],
     },
   });

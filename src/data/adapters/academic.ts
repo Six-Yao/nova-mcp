@@ -40,6 +40,20 @@ export const RESOURCES: readonly DataResourceDescriptor[] = [
     scope: "nju-academic:read",
     params: ["term"],
     description: "课程表",
+    dataExample: {
+      courses: [
+        {
+          id: "course-1",
+          name: "示例课程",
+          teacher: "示例教师",
+          location: "示例楼 101",
+          weekday: 1,
+          startSection: 1,
+          endSection: 2,
+          weeks: [1, 2, 3],
+        },
+      ],
+    },
   },
 ];
 

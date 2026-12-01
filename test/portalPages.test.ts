@@ -68,6 +68,15 @@ const resources: DataResourceDescriptor[] = [{
   scope: "nju-academic:read",
   params: ["term"],
   description: "<script>alert(1)</script>",
+  dataExample: {
+    courses: [{
+      id: "course-1",
+      name: "示例课程",
+      weekday: 1,
+      startSection: 1,
+      endSection: 2,
+    }],
+  },
 }];
 
 function visibleText(html: string): string {
@@ -309,6 +318,7 @@ test("each API resource has its own reference page", () => {
   assert.match(html, /nju-academic:read/);
   assert.match(html, /nju\.academic\.timetable/);
   assert.match(html, /nju:\/\/academic\/timetable/);
+  assert.match(html, /示例课程/);
   assert.match(html, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
   assert.doesNotMatch(html, /<script>alert\(1\)<\/script>/);
 });

@@ -30,6 +30,7 @@ const adapter: DataAdapter = {
       scope: "nju-test:read",
       params: ["term"],
       description: "测试资源",
+      dataExample: { items: [] },
     },
   ],
   async read(context) {

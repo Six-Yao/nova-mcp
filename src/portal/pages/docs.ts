@@ -467,7 +467,7 @@ export function renderDocsApiResource(
       version: resource.version,
       resource: `nju://${resource.namespace}/${resource.resource}`,
       retrievedAt: "2026-11-30T02:00:00.000Z",
-      data: {},
+      data: resource.dataExample,
     },
     null,
     2,
@@ -482,7 +482,7 @@ export function renderDocsApiResource(
 ${docsSection(
   "envelope",
   "响应信封",
-  `${codeBlock(envelope, "JSON")}<p><code>data</code> 的字段由 <code>${escapeHtml(resource.schema)}</code> v${escapeHtml(String(resource.version))} 定义。</p>`,
+  `${codeBlock(envelope, "JSON")}<p>示例中的 <code>data</code> 展示该资源的实际字段结构；字段类型和默认值由 <code>${escapeHtml(resource.schema)}</code> v${escapeHtml(String(resource.version))} 定义。</p>`,
     )}`,
     input,
     page,
