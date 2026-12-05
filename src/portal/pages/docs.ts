@@ -5,6 +5,7 @@ import {
 import {
   codeBlock,
   dataTable,
+  linkRow,
   notice,
 } from "../components.js";
 import { layout, type PageUser } from "../layout.js";
@@ -255,7 +256,7 @@ export function renderDocsOverview(input: DocsPageInput): string {
   const routes = `<ul class="doc-index">${routePages
     .map(
       (item) =>
-        `<li><a href="${item.path}"><strong>${escapeHtml(item.title)}</strong><span>${escapeHtml(item.description)}</span></a></li>`,
+        `<li>${linkRow(item.path, item.title, item.description)}</li>`,
     )
     .join("")}</ul>`;
   return renderDocsPage(
@@ -432,7 +433,7 @@ export function renderDocsApi(input: DocsPageInput): string {
       : `<ul class="doc-index">${input.resources
           .map(
             (resource) =>
-              `<li><a href="${apiResourcePath(resource)}"><strong>${escapeHtml(resource.namespace)}/${escapeHtml(resource.resource)}</strong><span>${escapeHtml(resource.description)}</span></a></li>`,
+              `<li>${linkRow(apiResourcePath(resource), `${resource.namespace}/${resource.resource}`, resource.description)}</li>`,
           )
           .join("")}</ul>`;
   return renderDocsPage(

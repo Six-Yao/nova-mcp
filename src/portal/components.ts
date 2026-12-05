@@ -19,6 +19,15 @@ export function arrowIcon(): string {
   return `<svg class="arrow" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M4 10h11m-4-4 4 4-4 4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 }
 
+export function linkRow(
+  href: string,
+  title: string,
+  description: string | null,
+  trailing = "",
+): string {
+  return `<a class="link-row" href="${href}"><span class="link-row-text"><strong class="link-row-title">${escapeHtml(title)}</strong>${description ? `<span class="link-row-desc">${escapeHtml(description)}</span>` : ""}</span>${trailing}</a>`;
+}
+
 export function notice(
   message: string,
   tone: NoticeTone = "info",
@@ -65,7 +74,7 @@ export function pageHeader(
   lead?: string,
   eyebrow?: string,
 ): string {
-  return `${eyebrow ? `<p class="hero-kicker">${escapeHtml(eyebrow)}</p>` : ""}<h1>${escapeHtml(title)}</h1>${lead ? `<p class="lead">${escapeHtml(lead)}</p>` : ""}`;
+  return `${eyebrow ? `<p class="eyebrow">${escapeHtml(eyebrow)}</p>` : ""}<h1>${escapeHtml(title)}</h1>${lead ? `<p class="lead">${escapeHtml(lead)}</p>` : ""}`;
 }
 
 export function buildPrincipals(

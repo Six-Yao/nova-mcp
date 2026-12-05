@@ -1,6 +1,6 @@
 import { escapeHtml, type OAuthClient } from "../../core/api.js";
 import { notice } from "../components.js";
-import { layout, type PageUser } from "../layout.js";
+import { heroMark, layout, type PageUser } from "../layout.js";
 
 function defaultDeviceLabel(clientName: string): string {
   return Array.from(clientName.replace(/\s+/g, " ").trim())
@@ -50,7 +50,7 @@ export function renderConsent(input: ConsentPageInput): string {
     `<div class="consent-wrap">
   <form method="post" action="/oauth/authorize" class="form-card consent">
     ${hidden}
-    <svg class="consent-mark" viewBox="0 0 64 64" fill="none" aria-hidden="true"><rect x="4" y="4" width="56" height="56" rx="18" fill="currentColor" fill-opacity=".12"/><rect x="4" y="4" width="56" height="56" rx="18" stroke="currentColor" stroke-width="2"/><path d="M20 44V20l24 24V20" stroke="currentColor" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    <div class="consent-mark">${heroMark()}</div>
     <p class="consent-label">授权请求</p>
     <h1>${escapeHtml(input.client.clientName)}</h1>
     <p class="lead">请求使用你的南京大学身份连接 Nova。</p>
