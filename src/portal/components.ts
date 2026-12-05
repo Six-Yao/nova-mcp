@@ -65,7 +65,7 @@ export function pageHeader(
   lead?: string,
   eyebrow?: string,
 ): string {
-  return `${eyebrow ? `<p class="hero-kicker">${escapeHtml(eyebrow)}</p>` : ""}<h1>${escapeHtml(title)}</h1>${lead ? `<p class="lead">${escapeHtml(lead)}</p>` : ""}`;
+  return `${eyebrow ? `<p class="eyebrow">${escapeHtml(eyebrow)}</p>` : ""}<h1>${escapeHtml(title)}</h1>${lead ? `<p class="lead">${escapeHtml(lead)}</p>` : ""}`;
 }
 
 export function buildPrincipals(
