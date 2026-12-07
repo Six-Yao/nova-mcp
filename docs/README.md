@@ -19,6 +19,7 @@
 | 新 Agent / 维护者 | `AGENTS.md` → `docs/AGENTS.md` → `architecture.md` → `invariants.md` |
 | 身份/受管 MCP | `managed-mcp.md` → `mcp-catalog.md` → `oauth-grants.md` → `invariants.md` → `architecture.md` |
 | 数据面 | `data-plane.md` → `data-adapters.md` → `architecture.md` → `invariants.md` |
+| 数据查询扩展 | `data-plane.md` → `data-query-expansion.md` → `data-adapters.md` → `invariants.md` |
 | 下游 MCP 接入 | `managed-mcp.md` → `mcp-catalog.md` → `oauth-grants.md` → `data-plane.md` |
 | 门户 UI | `portal-ui.md` → `architecture.md` → `invariants.md` |
 | 安全评审 | `invariants.md` → `managed-mcp.md` → `data-plane.md` |
@@ -35,6 +36,7 @@
 | `docs/oauth-grants.md` | current | OAuth 设备备注与单客户端撤销契约 |
 | `docs/data-plane.md` | current | 南大数据面接入契约与数据格式 |
 | `docs/data-adapters.md` | current | 数据源 adapter 接入与分块实现规范 |
+| `docs/data-query-expansion.md` | current | 成绩、预警、培养方案和勤工助学查询资源契约 |
 | `docs/portal-ui.md` | current | 门户信息架构、交互入口与视觉规范 |
 | `docs/invariants.md` | current | 安全底线 |
 
@@ -50,6 +52,7 @@
 | OAuth 设备备注与单客户端撤销 | `docs/oauth-grants.md` |
 | 下游数据 resource、参数、DTO、token、错误码 | `docs/data-plane.md` |
 | 数据源 adapter 的放置、接入和测试 | `docs/data-adapters.md` |
+| 新增数据查询资源的 resource、scope、DTO 和来源 | `docs/data-query-expansion.md` |
 | 门户页面职责、安装入口、UI 代码组织与视觉规则 | `docs/portal-ui.md` |
 | 密钥、会话、OAuth、数据面安全底线 | `docs/invariants.md` |
 

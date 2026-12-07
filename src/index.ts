@@ -21,7 +21,12 @@ import {
 import { OAuthService } from "./oauth/api.js";
 import { PortalCookieCodec } from "./portal/api.js";
 import { ManagedMcpProxy, McpTools } from "./mcp/api.js";
-import { AcademicAdapter, DataPlane, DataRegistry } from "./data/api.js";
+import {
+  AcademicAdapter,
+  DataPlane,
+  DataRegistry,
+  WorkstudyAdapter,
+} from "./data/api.js";
 import { createHttpServer } from "./server/api.js";
 import type { AppConfig } from "./core/api.js";
 
@@ -59,6 +64,14 @@ function buildServices(config: AppConfig, store: Store, logger: Logger) {
     new AcademicAdapter({
       baseUrl: config.academic?.baseUrl ?? null,
       roleId: config.academic?.roleId ?? "20230211151103310",
+      warningRoleId:
+        config.academic?.warningRoleId ?? "20220913102717892",
+      programRoleId:
+        config.academic?.programRoleId ?? "20220913102717892",
+      sessions: sessionAccess,
+    }),
+    new WorkstudyAdapter({
+      baseUrl: config.workstudy?.baseUrl ?? null,
       sessions: sessionAccess,
     }),
   ]);

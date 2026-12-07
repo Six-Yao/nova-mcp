@@ -268,6 +268,8 @@ test("academic adapter reads and normalizes an ehall timetable", async () => {
   const adapter = new AcademicAdapter({
     baseUrl: new URL("https://ehallapp.example"),
     roleId: "20230211151103310",
+    warningRoleId: "20220913102717892",
+    programRoleId: "20220913102717892",
     sessions: {
       hasActive: async () => true,
       withSession: async (_userId, origins, run) => {
@@ -379,6 +381,8 @@ test("academic adapter falls back to the current ehall term", async () => {
   const adapter = new AcademicAdapter({
     baseUrl: new URL("https://ehallapp.example"),
     roleId: "20230211151103310",
+    warningRoleId: "20220913102717892",
+    programRoleId: "20220913102717892",
     sessions: {
       hasActive: async () => true,
       withSession: async (_userId, _origins, run) =>

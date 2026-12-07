@@ -18,6 +18,7 @@
 | `oauth-grants.md` | OAuth 设备备注与单客户端撤销契约 |
 | `data-plane.md` | 南大数据面契约 |
 | `data-adapters.md` | 数据源 adapter 接入与分块实现规范 |
+| `data-query-expansion.md` | 成绩、预警、培养方案和勤工助学查询资源契约 |
 | `portal-ui.md` | 门户信息架构、交互入口、UI 代码组织与视觉规范 |
 | `invariants.md` | 密钥、会话、OAuth、受管 MCP、数据面、数据库、HTTP 的安全底线 |
 

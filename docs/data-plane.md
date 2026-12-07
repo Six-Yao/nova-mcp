@@ -1,5 +1,5 @@
 ---
-date: 2026-11-30
+date: 2026-12-07
 status: current
 code:
   - src/mcp/proxy.ts
@@ -11,6 +11,7 @@ code:
   - src/data/registry.ts
   - src/data/plane.ts
   - src/data/adapters/academic.ts
+  - src/data/adapters/workstudy.ts
   - src/portal/pages/docs.ts
   - src/server/http.ts
   - src/index.ts
@@ -40,8 +41,7 @@ Nova 的资源端点；Nova 用该用户的 active 南大会话取数，规范�
 当前不提供：
 
 - 不提供 `library` / `card` 适配器，也不承诺它们的上游接口。
-- 暂不发布 `academic/exams`、`academic/grades`；`nju-academic:read` 仍覆盖该域，
-  但发现端点只返回已实现的 `academic/timetable`。
+- 暂不发布 `academic/exams`、`library` 和 `card`；发现端点只返回已注册的 resource。
 - 不做按 resource 单独申请 data token 的 token exchange。
 - 不把数据塞进身份断言，也不向第三方开放任意 URL 代理。
 - 不因 scope 存在就宣称上游接口已实现；resource 以 adapter 注册表为准。
@@ -108,13 +108,22 @@ Authorization: Bearer <data token>
 <!-- data-resources:begin -->
 | resource | scope | params | schema | 功能 |
 | --- | --- | --- | --- | --- |
+| `academic/grades` | `nju-academic:read` | — | `nju.academic.grades` v1 | 课程成绩 |
+| `academic/program` | `nju-academic:read` | `programId` | `nju.academic.program` v1 | 培养方案详情 |
+| `academic/programs` | `nju-academic:read` | `year`, `major`, `name` | `nju.academic.programs` v1 | 培养方案目录 |
 | `academic/timetable` | `nju-academic:read` | `term` | `nju.academic.timetable` v1 | 课程表 |
+| `academic/warnings` | `nju-academic:read` | — | `nju.academic.warnings` v1 | 学业预警 |
+| `workstudy/applications` | `nju-workstudy:read` | — | `nju.workstudy.applications` v1 | 勤工助学申请记录 |
+| `workstudy/opportunities` | `nju-workstudy:read` | — | `nju.workstudy.opportunities` v1 | 勤工助学岗位目录 |
+| `workstudy/placements` | `nju-workstudy:read` | — | `nju.workstudy.placements` v1 | 勤工助学在岗与薪酬记录 |
 <!-- data-resources:end -->
 
 `term` 必须形如 `2026-2027-1`，即 `YYYY-YYYY-1|2`。省略时由 adapter 决定默认学期。
 
-`academic/timetable` 从 ehall「我的课表」读取。`academic/exams`、`academic/grades`、
-`library` 和 `card` 当前没有 resource，也不会出现在 OAuth metadata 中。调用未注册的
+`academic/timetable`、`academic/grades`、`academic/warnings`、`academic/program`、
+`academic/programs` 和 `workstudy/*` 的 DTO 与来源见
+[`data-query-expansion.md`](./data-query-expansion.md)。`academic/exams`、`library`
+和 `card` 当前没有 resource，也不会出现在 OAuth metadata 中。调用未注册的
 namespace/resource 返回 `RESOURCE_NOT_FOUND`。
 
 ### 数据格式
@@ -157,7 +166,8 @@ namespace/resource 返回 `RESOURCE_NOT_FOUND`。
 scope 按域，不按字段或功能：
 
 ```text
-nju-academic:read     课表；后续考试、成绩复用该域 scope
+nju-academic:read     课表、成绩、学业预警和培养方案；后续考试复用该域 scope
+nju-workstudy:read    勤工助学岗位、申请和在岗薪酬
 nju-library:read      借阅、馆藏（未提供）
 nju-card:read         一卡通余额、流水（未提供）
 ```

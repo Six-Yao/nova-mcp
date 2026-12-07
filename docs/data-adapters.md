@@ -1,8 +1,9 @@
 ---
-date: 2026-11-30
+date: 2026-12-07
 status: current
 code:
   - src/data/adapters/academic.ts
+  - src/data/adapters/workstudy.ts
   - src/data/api.ts
   - src/data/registry.ts
   - src/auth/sessionAccess.ts
@@ -19,8 +20,9 @@ code:
 HTTP 入口统一是 `/nju/v1/resources/:namespace/:resource`，不为每个数据源新增路由或
 MCP 工具。
 
-当前发布的 block 是 `academic/timetable`，上游为 ehall「我的课表」。考试、成绩、
-图书馆等 resource 尚未发布；新增时按本文件契约追加。
+当前发布的 block 包括 `academic/timetable`、`academic/grades`、`academic/warnings`、
+`academic/program`、`academic/programs` 和 `workstudy/*`。考试、图书馆等 resource
+尚未发布；新增时按本文件契约追加。
 
 ## 契约
 
@@ -88,6 +90,10 @@ schema    = nju.academic.timetable，version 1
   `UPSTREAM_UNAVAILABLE`。
 - `NOVA_ACADEMIC_ROLE_ID`：课表应用角色；默认值见 `src/core/config.ts`，角色变化时
   由部署覆盖。
+- `NOVA_ACADEMIC_WARNING_ROLE_ID`、`NOVA_ACADEMIC_PROGRAM_ROLE_ID`：学业预警和
+  培养方案应用角色；默认值见 `src/core/config.ts`。
+- `NOVA_WORKSTUDY_BASE_URL`：勤工助学 origin；未设置时复用
+  `NOVA_ACADEMIC_BASE_URL`。
 
 取数顺序：
 

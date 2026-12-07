@@ -24,6 +24,11 @@ export interface AppConfig {
   academic: {
     baseUrl: URL | null;
     roleId: string;
+    warningRoleId: string;
+    programRoleId: string;
+  } | null;
+  workstudy: {
+    baseUrl: URL | null;
   } | null;
 }
 
@@ -84,6 +89,18 @@ export function loadConfig(env: Env = process.env): AppConfig {
   if (!/^\d{1,32}$/.test(academicRoleId)) {
     throw new Error("NOVA_ACADEMIC_ROLE_ID must contain only digits");
   }
+  const academicWarningRoleId =
+    env.NOVA_ACADEMIC_WARNING_ROLE_ID?.trim() || "20220913102717892";
+  const academicProgramRoleId =
+    env.NOVA_ACADEMIC_PROGRAM_ROLE_ID?.trim() || "20220913102717892";
+  if (!/^\d{1,32}$/.test(academicWarningRoleId)) {
+    throw new Error("NOVA_ACADEMIC_WARNING_ROLE_ID must contain only digits");
+  }
+  if (!/^\d{1,32}$/.test(academicProgramRoleId)) {
+    throw new Error("NOVA_ACADEMIC_PROGRAM_ROLE_ID must contain only digits");
+  }
+  const workstudyBase =
+    env.NOVA_WORKSTUDY_BASE_URL?.trim() || academicBase;
   const assertionTtlSeconds = integer(env, "NOVA_ASSERTION_TTL_SECONDS", 300, 60, 3600);
   const dataTokenTtlSeconds = integer(env, "NOVA_DATA_TOKEN_TTL_SECONDS", 90, 60, 120);
   return {
@@ -148,6 +165,13 @@ export function loadConfig(env: Env = process.env): AppConfig {
       ? {
           baseUrl: httpUrl(academicBase, "NOVA_ACADEMIC_BASE_URL"),
           roleId: academicRoleId,
+          warningRoleId: academicWarningRoleId,
+          programRoleId: academicProgramRoleId,
+        }
+      : null,
+    workstudy: workstudyBase
+      ? {
+          baseUrl: httpUrl(workstudyBase, "NOVA_WORKSTUDY_BASE_URL"),
         }
       : null,
   };

@@ -62,6 +62,9 @@ npm run mcp:register -- \
 | `NOVA_ASSERTION_ISSUER` | 否 | 断言 `iss`，默认 public base origin |
 | `NOVA_ACADEMIC_BASE_URL` | 否 | `academic` adapter 的 ehallapp origin，例如 `https://ehallapp.nju.edu.cn` |
 | `NOVA_ACADEMIC_ROLE_ID` | 否 | ehall 课表角色；默认值随南大课表应用版本变化时可覆盖 |
+| `NOVA_ACADEMIC_WARNING_ROLE_ID` | 否 | 学业预警应用角色 |
+| `NOVA_ACADEMIC_PROGRAM_ROLE_ID` | 否 | 培养方案应用角色 |
+| `NOVA_WORKSTUDY_BASE_URL` | 否 | 勤工助学 origin；默认复用 `NOVA_ACADEMIC_BASE_URL` |
 | `NOVA_COOKIE_SECURE` | 否 | 门户 Cookie 是否要求 HTTPS |
 
 `NOVA_MASTER_KEY` 不可更换：换 key 会导致已有 CASTGC、token/session 哈希和断言
