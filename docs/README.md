@@ -16,6 +16,7 @@
 
 | 角色 | 顺序 |
 | --- | --- |
+| 外部贡献者 | `../CONTRIBUTING.md` → `AGENTS.md` → `docs/AGENTS.md` → `architecture.md` → `invariants.md` |
 | 新 Agent / 维护者 | `AGENTS.md` → `docs/AGENTS.md` → `architecture.md` → `invariants.md` |
 | 身份/受管 MCP | `managed-mcp.md` → `mcp-catalog.md` → `oauth-grants.md` → `invariants.md` → `architecture.md` |
 | 数据面 | `data-plane.md` → `data-adapters.md` → `architecture.md` → `invariants.md` |
