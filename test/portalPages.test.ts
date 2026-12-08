@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { NOVA_VERSION } from "../src/core/api.js";
 import type {
   DataResourceDescriptor,
   ManagedMcp,
@@ -110,7 +111,7 @@ test("home routes app cards to details without install forms", () => {
   assert.match(html, /https:\/\/nova\.example\/mcp/);
   assert.match(html, /href="\/docs\/quick-start"/);
   assert.match(html, /https:\/\/github\.com\/Six-Yao\/nova-mcp/);
-  assert.match(html, /Nova v0\.1\.0/);
+  assert.ok(html.includes(`Nova v${NOVA_VERSION}`));
 });
 
 test("signed-in navigation does not duplicate the dashboard account link", () => {

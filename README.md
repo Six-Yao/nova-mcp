@@ -4,7 +4,7 @@ Nova 是基于南京大学统一身份认证的 MCP 网关。它把 CAS 登录�
 Agent 会话、受管 MCP 代理和数据面封装成一个可部署服务，让第三方 MCP 在用户授权下
 访问南大身份与数据，同时永远不接触密码、CASTGC 或门户 Cookie。
 
-当前版本：`0.1.0`
+当前版本：`0.1.1`
 
 ## 快速开始
 
@@ -90,3 +90,8 @@ npm run test:integration   # 需要 TEST_DATABASE_URL 指向一次性 PostgreSQL
 6. `docs/data-plane.md`：南大数据面契约。
 7. `docs/data-adapters.md`：数据源 adapter 接入规范。
 8. `docs/invariants.md`：安全底线。
+
+## 许可证
+
+本项目采用 [Apache License 2.0](./LICENSE)。除非贡献者明确另行说明，提交并意图
+纳入本项目的贡献按 Apache-2.0 第 5 条授权。
