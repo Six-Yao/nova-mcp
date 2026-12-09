@@ -30,6 +30,21 @@ export interface AppConfig {
   workstudy: {
     baseUrl: URL | null;
   } | null;
+  browser: {
+    serviceUrl: URL;
+    serviceToken: string;
+    mcpSlug: string;
+    allowedOrigins: string[];
+    authOrigin: string;
+    tokenTtlSeconds: number;
+    sessionTtlSeconds: number;
+    idleTtlSeconds: number;
+    heartbeatSeconds: number;
+    reaperIntervalMs: number;
+    maxActions: number;
+    maxResponseBytes: number;
+    maxConcurrentSessions: number;
+  } | null;
 }
 
 type Env = Record<string, string | undefined>;
@@ -64,6 +79,25 @@ function httpUrl(value: string, key: string): URL {
     throw new Error(`${key} must use http or https`);
   }
   return url;
+}
+
+function origin(value: string, key: string): string {
+  const parsed = httpUrl(value, key);
+  if (parsed.toString() !== `${parsed.origin}/` && parsed.toString() !== parsed.origin) {
+    throw new Error(`${key} must contain origins without paths or queries`);
+  }
+  return parsed.origin;
+}
+
+function originList(value: string, key: string): string[] {
+  const entries = value
+    .split(",")
+    .map((entry) => entry.trim())
+    .filter(Boolean);
+  if (entries.length === 0 || entries.length > 32) {
+    throw new Error(`${key} must contain 1-32 origins`);
+  }
+  return [...new Set(entries.map((entry) => origin(entry, key)))];
 }
 
 export function loadConfig(env: Env = process.env): AppConfig {
@@ -103,6 +137,84 @@ export function loadConfig(env: Env = process.env): AppConfig {
     env.NOVA_WORKSTUDY_BASE_URL?.trim() || academicBase;
   const assertionTtlSeconds = integer(env, "NOVA_ASSERTION_TTL_SECONDS", 300, 60, 3600);
   const dataTokenTtlSeconds = integer(env, "NOVA_DATA_TOKEN_TTL_SECONDS", 90, 60, 120);
+  const browserEnabled = boolean(env, "NOVA_BROWSER_ENABLED", false);
+  const browserSlug = env.NOVA_BROWSER_MCP_SLUG?.trim() || "";
+  if (browserSlug && !/^[a-z0-9][a-z0-9-]{0,63}$/.test(browserSlug)) {
+    throw new Error("NOVA_BROWSER_MCP_SLUG must be a valid MCP slug");
+  }
+  let browser: AppConfig["browser"] = null;
+  if (browserEnabled) {
+    if (!browserSlug) {
+      throw new Error("NOVA_BROWSER_MCP_SLUG is required when browser access is enabled");
+    }
+    const serviceToken = required(env, "NOVA_BROWSER_SERVICE_TOKEN");
+    if (serviceToken.length < 32) {
+      throw new Error("NOVA_BROWSER_SERVICE_TOKEN must contain at least 32 characters");
+    }
+    browser = {
+      serviceUrl: httpUrl(
+        required(env, "NOVA_BROWSER_SERVICE_URL"),
+        "NOVA_BROWSER_SERVICE_URL",
+      ),
+      serviceToken,
+      mcpSlug: browserSlug,
+      allowedOrigins: originList(
+        required(env, "NOVA_BROWSER_ALLOWED_ORIGINS"),
+        "NOVA_BROWSER_ALLOWED_ORIGINS",
+      ),
+      authOrigin: casBaseUrl.origin,
+      tokenTtlSeconds: integer(
+        env,
+        "NOVA_BROWSER_TOKEN_TTL_SECONDS",
+        90,
+        30,
+        300,
+      ),
+      sessionTtlSeconds: integer(
+        env,
+        "NOVA_BROWSER_SESSION_TTL_SECONDS",
+        900,
+        60,
+        3600,
+      ),
+      idleTtlSeconds: integer(
+        env,
+        "NOVA_BROWSER_IDLE_TTL_SECONDS",
+        180,
+        30,
+        1800,
+      ),
+      heartbeatSeconds: integer(
+        env,
+        "NOVA_BROWSER_HEARTBEAT_SECONDS",
+        30,
+        5,
+        60,
+      ),
+      reaperIntervalMs: integer(
+        env,
+        "NOVA_BROWSER_REAPER_INTERVAL_MS",
+        15_000,
+        1000,
+        60_000,
+      ),
+      maxActions: integer(env, "NOVA_BROWSER_MAX_ACTIONS", 100, 1, 1000),
+      maxResponseBytes: integer(
+        env,
+        "NOVA_BROWSER_MAX_RESPONSE_BYTES",
+        4 * 1024 * 1024,
+        1024,
+        16 * 1024 * 1024,
+      ),
+      maxConcurrentSessions: integer(
+        env,
+        "NOVA_BROWSER_MAX_CONCURRENT_SESSIONS",
+        8,
+        1,
+        64,
+      ),
+    };
+  }
   return {
     listenHost: env.NOVA_LISTEN_HOST?.trim() || "0.0.0.0",
     listenPort: integer(
@@ -174,5 +286,6 @@ export function loadConfig(env: Env = process.env): AppConfig {
           baseUrl: httpUrl(workstudyBase, "NOVA_WORKSTUDY_BASE_URL"),
         }
       : null,
+    browser,
   };
 }

@@ -277,6 +277,7 @@ export interface Store {
     durationMs: number;
     sizeBytes: number | null;
     errorCode: string | null;
+    details?: Record<string, unknown> | null;
     createdAt: Date;
   }): Promise<void>;
 }

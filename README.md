@@ -8,13 +8,14 @@ Agent 会话、受管 MCP 代理和数据面封装成一个可部署服务，让
 
 ## 能力与边界
 
-Nova 提供四个面：
+Nova 提供五个面：
 
 | 面 | 能力 |
 | --- | --- |
 | 身份面 | CAS 登录、南大会话保活、OAuth 2.1、短期身份断言 |
 | 受管 MCP 面 | MCP 注册、用户安装、按 principal 隔离、`/mcp/<slug>` 代理 |
 | 数据面 | 使用用户 active 会话按需取数，返回稳定、带版本的 DTO |
+| 高风险浏览器面 | 唯一 Browser MCP 在用户确认风险后，通过独立 Chromium 服务执行受限页面动作 |
 | 控制面 | 浏览器登录、授权、控制台、应用详情和开发者文档 |
 
 Nova 有意不提供：
@@ -23,6 +24,9 @@ Nova 有意不提供：
 - 向下游转发 CASTGC、门户 Cookie 或 Nova access token；
 - 在身份断言中携带课表、成绩等业务数据；
 - 由核心维护一套覆盖所有上游系统的全局数据模型。
+
+浏览器面只允许配置过的南大 origin，不向 MCP 暴露 CASTGC、Cookie、任意脚本或
+CDP。启用方式、动作语义和风险边界见 [`docs/browser-access.md`](./docs/browser-access.md)。
 
 如果你要接入已有能力，应优先复用现有 MCP 目录和数据面。新增数据源需要先走接口
 提案，见 [`CONTRIBUTING.md`](./CONTRIBUTING.md#新接口提案)。
@@ -65,6 +69,13 @@ Docker Compose 部署时，`app` 只发布到宿主机 `127.0.0.1:3000`，`db` �
 
 ```bash
 ./scripts/deploy-docker.sh
+```
+
+浏览器能力默认关闭。启用时在 `.env` 设置 `NOVA_BROWSER_ENABLED=true`、专用
+Browser MCP 和允许 origin，然后带上 profile 启动：
+
+```bash
+docker compose --profile browser up -d --build
 ```
 
 ### 注册受管 MCP
@@ -132,6 +143,14 @@ TEST_DATABASE_URL='postgres://...' npm run test:integration
 | `NOVA_ACADEMIC_WARNING_ROLE_ID` | 否 | 学业预警应用角色 |
 | `NOVA_ACADEMIC_PROGRAM_ROLE_ID` | 否 | 培养方案应用角色 |
 | `NOVA_WORKSTUDY_BASE_URL` | 否 | 勤工助学 origin；默认复用 `NOVA_ACADEMIC_BASE_URL` |
+| `NOVA_BROWSER_ENABLED` | 否 | 是否启用高风险浏览器能力，默认 `false` |
+| `NOVA_BROWSER_SERVICE_URL` | 启用时 | 私有 browser-service 地址，例如 `http://browser:3000` |
+| `NOVA_BROWSER_SERVICE_TOKEN` | 启用时 | Nova 到 browser-service 的内部服务令牌，至少 32 字符 |
+| `NOVA_BROWSER_MCP_SLUG` | 启用时 | 唯一获准使用浏览器能力的 MCP slug |
+| `NOVA_BROWSER_ALLOWED_ORIGINS` | 启用时 | 逗号分隔的允许 origin |
+| `NOVA_BROWSER_TOKEN_TTL_SECONDS` | 否 | browser token 有效期，默认 90 秒 |
+| `NOVA_BROWSER_SESSION_TTL_SECONDS` | 否 | 浏览器会话最大寿命，默认 900 秒 |
+| `NOVA_BROWSER_IDLE_TTL_SECONDS` | 否 | 浏览器会话空闲回收时间，默认 180 秒 |
 | `NOVA_COOKIE_SECURE` | 否 | 门户 Cookie 是否要求 HTTPS |
 
 `NOVA_MASTER_KEY` 不可更换：换 key 会导致已有 CASTGC、token/session 哈希和断言
@@ -148,6 +167,7 @@ TEST_DATABASE_URL='postgres://...' npm run test:integration
 | [`docs/mcp-catalog.md`](./docs/mcp-catalog.md) | 主 MCP 的目录、安装和工具调用契约 |
 | [`docs/data-plane.md`](./docs/data-plane.md) | 数据面资源、参数、DTO 和错误语义 |
 | [`docs/data-adapters.md`](./docs/data-adapters.md) | 数据源 adapter 的接入规范 |
+| [`docs/browser-access.md`](./docs/browser-access.md) | 唯一 Browser MCP 的 headless 交互契约 |
 | [`docs/invariants.md`](./docs/invariants.md) | 密钥、会话、OAuth 和数据安全底线 |
 | [`SECURITY.md`](./SECURITY.md) | 漏洞和敏感信息的私下报告方式 |
 

@@ -1,4 +1,5 @@
 {
   "001_initial.sql": "c83d8f93c57a2024d5635169fe6efccb1d190fc1e6da6e6bf75c270954237b2a",
-  "002_oauth_client_labels.sql": "03ad88b886be5763d8d4a89bb2dadf091ca8ac5bc41ee787518d195e434bde7f"
+  "002_oauth_client_labels.sql": "03ad88b886be5763d8d4a89bb2dadf091ca8ac5bc41ee787518d195e434bde7f",
+  "003_audit_details.sql": "f59319c80eb7f082bee94256d07ea07d2b7e75477090f9937194a646652064c3"
 }

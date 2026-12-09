@@ -47,6 +47,31 @@ services:
     networks:
       - nova
 
+  browser:
+    build:
+      context: ./browser-service
+    profiles:
+      - browser
+    restart: unless-stopped
+    environment:
+      BROWSER_LISTEN_HOST: 0.0.0.0
+      BROWSER_PORT: 3000
+      BROWSER_SERVICE_TOKEN: ${NOVA_BROWSER_SERVICE_TOKEN:-}
+      BROWSER_MAX_CONCURRENT_SESSIONS: ${NOVA_BROWSER_MAX_CONCURRENT_SESSIONS:-8}
+      BROWSER_REAPER_INTERVAL_MS: ${NOVA_BROWSER_REAPER_INTERVAL_MS:-15000}
+      BROWSER_TMP_DIR: ${BROWSER_TMP_DIR:-}
+    shm_size: "1gb"
+    mem_limit: 2g
+    cpus: "2"
+    pids_limit: 512
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:size=512m,noexec,nosuid,nodev
+    networks:
+      - nova
+
 volumes:
   nova_pgdata:
 

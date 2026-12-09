@@ -9,6 +9,7 @@ import type {
   ManagedMcpSession,
   NjuSession,
   Principal,
+  StoredNjuSession,
   User,
 } from "./domain.js";
 
@@ -48,7 +49,7 @@ export interface DataCachePort {
 }
 
 export interface AuditPort {
-  record(event: {
+  recordAudit(event: {
     userId: string | null;
     principal: Principal | null;
     event: string;
@@ -59,8 +60,65 @@ export interface AuditPort {
     durationMs: number;
     sizeBytes: number | null;
     errorCode: string | null;
+    details?: Record<string, unknown> | null;
     createdAt: Date;
   }): Promise<void>;
+}
+
+export type BrowserCloseReason =
+  | "client_closed"
+  | "idle_timeout"
+  | "max_lifetime"
+  | "max_actions"
+  | "heartbeat_lost"
+  | "uninstalled"
+  | "logout"
+  | "oauth_revoked"
+  | "agent_session_ended"
+  | "process_crash"
+  | "shutdown";
+
+export interface BrowserSessionAccessInput {
+  userId: string;
+  principal: Principal;
+  managedMcpId: string;
+  installationId: string;
+  scopes: string[];
+}
+
+export interface BrowserSessionGrant {
+  userId: string;
+  principal: Principal;
+  managedMcp: ManagedMcp;
+  installation: ManagedMcpInstallation;
+  session: StoredNjuSession;
+  scopes: string[];
+  castgc: string;
+}
+
+export interface BrowserSessionAccess {
+  authorize(input: BrowserSessionAccessInput): Promise<BrowserSessionGrant>;
+}
+
+export interface BrowserSessionControl {
+  closeForUser(userId: string, reason: BrowserCloseReason): Promise<void>;
+  closeForPrincipal(
+    userId: string,
+    principal: Principal,
+    reason: BrowserCloseReason,
+  ): Promise<void>;
+  closeForInstallation(
+    installationId: string,
+    reason: BrowserCloseReason,
+  ): Promise<void>;
+}
+
+export interface BrowserTokenIssuer {
+  issue(
+    context: AuthContext,
+    managedMcp: ManagedMcp,
+    installation: ManagedMcpInstallation,
+  ): Promise<{ token: string; expiresAt: Date } | null>;
 }
 
 export interface AuthorizationLookup {

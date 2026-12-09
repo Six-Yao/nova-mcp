@@ -1,5 +1,5 @@
 ---
-date: 2026-12-01
+date: 2026-12-09
 status: current
 code:
   - src/mcp/proxy.ts
@@ -125,6 +125,8 @@ nova.users 1:n nova.managed_mcp_installations
 
 - 客户端原始 `Authorization`、Cookie、`Mcp-Session-Id` 不转发给上游；
 - 上游收到 `Authorization: Bearer <short-lived JWT>` 和 `X-Nova-MCP-Slug: <slug>`；
+- 配置指定的 Browser MCP 还会收到独立的 `X-Nova-Browser-Token`；其他 MCP 不会收到
+  该 token，scope 存在也不能绕过专用 slug 限制；
 - 网关只透传 `accept`、`content-type`、`mcp-protocol-version`、`last-event-id` 等
   协议头；
 - 上游返回的 `Mcp-Session-Id` 用 AES-256-GCM 封装后存入

@@ -1,5 +1,5 @@
 ---
-date: 2026-12-01
+date: 2026-12-09
 status: current
 code:
   - src/core/api.ts
@@ -9,8 +9,10 @@ code:
   - src/portal/api.ts
   - src/mcp/api.ts
   - src/data/api.ts
+  - src/browser/api.ts
   - src/server/api.ts
   - src/index.ts
+  - browser-service/src/main.ts
 ---
 
 # Architecture
@@ -21,13 +23,14 @@ Nova 是南京大学统一身份认证的 MCP 网关：把 CAS 登录、会话�
 Agent 会话和受管 MCP 代理封装成一个可部署服务，并让第三方 MCP 在不接触密码、
 CASTGC 和门户 Cookie 的前提下，按用户授权访问南大身份与数据。
 
-本文件描述当前实现的结构。实现按四个面组织：
+本文件描述当前实现的结构。实现按五个面组织：
 
 | 面 | 职责 |
 | --- | --- |
 | 身份面 | CAS 登录、NJU 会话、Agent 会话、OAuth 2.1、身份断言 |
 | 受管 MCP 面 | 注册、安装、按 principal 隔离、`/mcp/<slug>` 代理 |
 | 数据面 | 按用户取数、规范化资源、scope、缓存与审计 |
+| 高风险浏览器面 | 专用 Browser MCP 的短期 token、受限动作、会话回收与审计 |
 | 控制面 | 门户、控制台、CLI、开发者文档、审计 |
 
 设计目标：
@@ -45,9 +48,10 @@ CASTGC 和门户 Cookie 的前提下，按用户授权访问南大身份与数�
 
 ```text
 index.ts    → 全部模块（只装配，不写业务）
-server      → core, auth, oauth, portal, mcp, data
+server      → core, auth, oauth, portal, mcp, data, browser
 mcp         → core, auth, oauth
 data        → core, persistence
+browser     → core
 portal      → core, auth
 oauth       → core, persistence, portal
 auth        → core, persistence
@@ -64,11 +68,16 @@ core        → 无
 | portal | `src/portal/` | `api.ts` | 浏览器登录、控制台、应用详情、接入文档、HTML 外壳 |
 | mcp | `src/mcp/` | `api.ts` | MCP 工具、身份裁决、Streamable HTTP、受管代理 |
 | data | `src/data/` | `api.ts` | 南大数据面：资源注册、适配器、规范化、缓存、审计 |
+| browser | `src/browser/` | `api.ts` | 浏览器 token、会话授权、动作策略、审计与回收 |
 | server | `src/server/` | `api.ts` | HTTP 监听、路由、生命周期 |
 | composition | `src/index.ts` | — | 只做装配和进程生命周期 |
 
 `data` 需要的用户会话能力由组合根注入，不形成 `data → auth` 的源码依赖。跨模块只能
 import 对方的 `api.ts`；`persistence` 是唯一出现 `pg` 和 SQL 的模块。
+
+`browser` 通过 `BrowserSessionAccess` 与 `BrowserSessionControl` 和身份面解耦；
+`mcp` 只依赖 `core` 中的 `BrowserTokenIssuer` 窄接口。Chromium 和 Playwright 位于
+独立 `browser-service/`，不进入主应用进程，也不进入模块依赖图。
 
 ## 接口边界
 
@@ -103,6 +112,19 @@ Host ── /mcp/<slug> ──► 安装/会话/属性检查 ──► 短期身
 数据面只接受已注册 namespace 和受控参数；不接受任意 URL；缓存按用户隔离。完整契约
 见 [`data-plane.md`](./data-plane.md)。
 
+### 浏览器能力
+
+```text
+Browser MCP ── /nju/v1/browser/* + browser token ──► Nova browser 模块
+                                                    ──► 私有 browser-service
+                                                    ──► 临时 Chromium context
+```
+
+Nova 只用浏览器 token 中的用户、principal、MCP 和安装信息定位会话；每次创建或动作都
+重新检查 active 南大会话、安装、MCP 状态和 scope。浏览器服务只监听私有网络，使用
+独立服务凭据，不连接数据库。完整动作、origin、用户确认和回收契约见
+[`browser-access.md`](./browser-access.md)。
+
 ## 关键决策
 
 - **一个模块一个 `api.ts`。** 公开粗粒度能力，不暴露 repository、SQL builder 或页面
@@ -117,6 +139,10 @@ Host ── /mcp/<slug> ──► 安装/会话/属性检查 ──► 短期身
 - **数据面是拉取，不是推送。** 课表等数据动态变化，按需取数比安装时快照可靠。
 - **数据 schema 归适配器。** 核心只认 namespace、resource、scope 和薄信封；每个
   适配器拥有自己的领域字段和版本。
+- **Chromium 与主应用隔离。** 高内存、易崩溃的浏览器执行放在独立服务，主进程只做
+  身份、策略和审计；浏览器服务不能读取 master key 或数据库。
+- **浏览器能力只对专用 MCP 开放。** scope 是必要条件，配置的 slug 决定唯一获准的
+  MCP；其他 MCP 即使声明同名 scope 也拿不到 browser token。
 - **scope 按域。** 例如 `nju-academic:read` 覆盖课表、考试、成绩，避免按功能拆
   scope。
 - **无全局单例。** 依赖显式传参、可实例化，只有组合根装配。

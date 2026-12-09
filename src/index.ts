@@ -1,5 +1,6 @@
 import {
   AppError,
+  BROWSER_SCOPE,
   createLogger,
   isValidScope,
   loadConfig,
@@ -21,6 +22,7 @@ import {
 import { OAuthService } from "./oauth/api.js";
 import { PortalCookieCodec } from "./portal/api.js";
 import { ManagedMcpProxy, McpTools } from "./mcp/api.js";
+import { BrowserService, HttpBrowserClient } from "./browser/api.js";
 import {
   AcademicAdapter,
   DataPlane,
@@ -39,7 +41,37 @@ function buildServices(config: AppConfig, store: Store, logger: Logger) {
     logger,
   });
   let oauth: OAuthService;
-  const sessions = new SessionService({
+  let sessions: SessionService;
+  const browser = config.browser
+    ? new BrowserService({
+        enabled: true,
+        mcpSlug: config.browser.mcpSlug,
+        allowedOrigins: config.browser.allowedOrigins,
+        authOrigin: config.browser.authOrigin,
+        keyRing: config.keyRing,
+        clock,
+        logger,
+        access: {
+          authorize: (input) => sessions.authorize(input),
+        },
+        client: new HttpBrowserClient({
+          baseUrl: config.browser.serviceUrl,
+          serviceToken: config.browser.serviceToken,
+          logger,
+        }),
+        audit: store,
+        assertionIssuer: config.assertionIssuer,
+        tokenTtlSeconds: config.browser.tokenTtlSeconds,
+        sessionTtlSeconds: config.browser.sessionTtlSeconds,
+        idleTtlSeconds: config.browser.idleTtlSeconds,
+        heartbeatSeconds: config.browser.heartbeatSeconds,
+        reaperIntervalMs: config.browser.reaperIntervalMs,
+        maxActions: config.browser.maxActions,
+        maxResponseBytes: config.browser.maxResponseBytes,
+        maxConcurrentSessions: config.browser.maxConcurrentSessions,
+      })
+    : null;
+  sessions = new SessionService({
     store,
     cas,
     keyRing: config.keyRing,
@@ -49,10 +81,13 @@ function buildServices(config: AppConfig, store: Store, logger: Logger) {
     assertionTtlSeconds: config.assertionTtlSeconds,
     dataTokenTtlSeconds: config.dataTokenTtlSeconds,
     agentSessionTtlSeconds: config.agentSessionTtlSeconds,
+    browserEnabled: browser !== null,
+    ...(browser ? { browserMcpSlug: config.browser!.mcpSlug } : {}),
     oauthAdmin: {
       revokeUser: (userId) => oauth.revokeUser(userId),
       revokeClient: (userId, clientId) => oauth.revokeClient(userId, clientId),
     },
+    ...(browser ? { browserSessions: browser } : {}),
   });
   const sessionAccess = new AuthenticatedSessionAccess({
     store,
@@ -85,7 +120,10 @@ function buildServices(config: AppConfig, store: Store, logger: Logger) {
     accessTokenTtlSeconds: config.oauthAccessTokenTtlSeconds,
     refreshTokenTtlSeconds: config.oauthRefreshTokenTtlSeconds,
     codeTtlSeconds: config.oauthCodeTtlSeconds,
-    supportedScopes: registry.scopes(),
+    supportedScopes: [
+      ...registry.scopes(),
+      ...(browser ? [BROWSER_SCOPE] : []),
+    ],
   });
   const data = new DataPlane({
     store,
@@ -107,7 +145,9 @@ function buildServices(config: AppConfig, store: Store, logger: Logger) {
       clock,
       logger,
       intervalMs: config.cas.keepaliveIntervalMs,
+      ...(browser ? { browserSessions: browser } : {}),
     }),
+    browser,
     server: createHttpServer({
       config,
       logger,
@@ -115,15 +155,20 @@ function buildServices(config: AppConfig, store: Store, logger: Logger) {
       sessions,
       oauth,
       portalCookie: new PortalCookieCodec(config.keyRing.cookieHmac, clock),
-      tools: new McpTools(sessions, logger, { oauthScopes: oauth }),
+      tools: new McpTools(sessions, logger, {
+        oauthScopes: oauth,
+        ...(browser ? { browserTokens: browser } : {}),
+      }),
       proxy: new ManagedMcpProxy({
         store,
         sessions,
         keyRing: config.keyRing,
         clock,
         logger,
+        ...(browser ? { browserTokens: browser } : {}),
       }),
       data,
+      browser,
     }),
   };
 }
@@ -261,6 +306,7 @@ async function main(): Promise<void> {
       port: config.listenPort,
       baseUrl: config.publicBaseUrl.toString(),
     });
+    services.browser?.start();
 
     const keepaliveTimer = setInterval(() => {
       void services.keepalive.runOnce(20).catch((error) => {
@@ -275,6 +321,7 @@ async function main(): Promise<void> {
       shuttingDown = true;
       logger.info("nova shutting down", { signal });
       clearInterval(keepaliveTimer);
+      await services.browser?.stop();
       await new Promise<void>((resolve) => services.server.close(() => resolve()));
       await store.close();
     };

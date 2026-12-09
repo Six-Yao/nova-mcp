@@ -12,6 +12,7 @@ const MODULES = [
   "portal",
   "mcp",
   "data",
+  "browser",
   "server",
 ] as const;
 
@@ -23,7 +24,8 @@ const ALLOWED: Record<string, ReadonlySet<string>> = {
   portal: new Set(["core", "auth"]),
   mcp: new Set(["core", "auth", "oauth"]),
   data: new Set(["core", "persistence"]),
-  server: new Set(["core", "auth", "oauth", "portal", "mcp", "data"]),
+  browser: new Set(["core"]),
+  server: new Set(["core", "auth", "oauth", "portal", "mcp", "data", "browser"]),
 };
 
 const failures: string[] = [];

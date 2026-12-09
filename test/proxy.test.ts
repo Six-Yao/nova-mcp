@@ -132,6 +132,12 @@ test("managed proxy strips client credentials and encrypts upstream sessions", a
     keyRing,
     clock,
     logger: createSilentLogger(),
+    browserTokens: {
+      issue: async () => ({
+        token: "browser-token",
+        expiresAt: clock.now(),
+      }),
+    },
     fetch: fetchImpl,
   });
   const response = new FakeResponse();
@@ -161,6 +167,7 @@ test("managed proxy strips client credentials and encrypts upstream sessions", a
 
   assert.equal(captured.headers?.get("authorization"), "Bearer assertion-jwt");
   assert.equal(captured.headers?.get("x-nova-data-token"), "data-token");
+  assert.equal(captured.headers?.get("x-nova-browser-token"), "browser-token");
   assert.equal(captured.headers?.get("x-nova-mcp-slug"), "calendar");
   assert.equal(captured.headers?.get("cookie"), null);
   assert.equal(captured.headers?.get("mcp-session-id"), null);

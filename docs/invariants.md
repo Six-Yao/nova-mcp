@@ -1,5 +1,5 @@
 ---
-date: 2026-12-01
+date: 2026-12-09
 status: current
 code:
   - src/core/crypto.ts
@@ -12,9 +12,11 @@ code:
   - src/mcp/proxy.ts
   - src/mcp/invoker.ts
   - src/data/plane.ts
+  - src/browser/service.ts
   - src/persistence/store.ts
   - src/server/http.ts
   - db/migrations/001_initial.sql
+  - db/migrations/003_audit_details.sql
 ---
 
 # Invariants
@@ -115,7 +117,29 @@ code:
 4. 持久身份链是 `users 1:n agents 1:n agent_sessions`；`agent_sessions.agent_id`
    可以为空（尚未绑定）；审计事件记录持久 Agent，连接 id 只标识 transport。
 5. 用户级查询必须显式带 `userId`；跨用户查询只允许出现在明确的后台任务中。
-6. 数据面的缓存/审计表同样只能由 `persistence` 访问；适配器不 import `pg`，不拼 SQL。
+6. 数据面的缓存/审计表和浏览器审计事件同样只能由 `persistence` 访问；适配器和
+   `browser` 不 import `pg`，不拼 SQL。
+
+## 浏览器能力
+
+1. 只有 `NOVA_BROWSER_MCP_SLUG` 指向的已发布 MCP 可以获得 browser token；scope
+   `nju-browser:interact` 是必要条件，不是唯一条件。
+2. browser token 必须绑定 `aud=nova-browser`、用户、principal、MCP 和安装。用户
+   和 principal 只来自 token；每次创建或动作都重新检查 active 南大会话、安装、MCP
+   状态和 scope。
+3. CASTGC 只从 Nova 主进程发送到私有 browser-service，不落盘、不写日志、不进入
+   浏览器服务的响应、审计或 MCP 可见的数据。子 MCP 永远拿不到 CASTGC 或 Cookie。
+4. 只接受声明式动作。页面 URL、重定向、子请求、弹窗和 WebSocket 都复检配置的
+   origin；默认拒绝下载、文件上传、外部协议和 Service Worker 持久化。
+5. 浏览器风险确认必须默认不勾选。OAuth 授权和 MCP 安装只有在用户主动确认后才能
+   继续，不能用普通安装按钮、工具参数或 scope 存在替代。
+6. 每个用户最多一个会话；最大寿命、空闲 TTL、心跳租约、动作数和响应大小都由
+   Nova 与浏览器服务共同限制。退出登录、卸载、OAuth 撤销、Agent 会话结束或南大
+   会话失效时，关联会话必须立即关闭。
+7. 浏览器审计只记录动作类型、URL origin/path、网络 method/path/status、耗时、
+   响应大小和错误码；不记录 Cookie、表单值、DOM 正文或原始响应头。
+8. 首版只支持单 Nova 实例；多副本需要共享会话路由或粘性会话，否则会话会落到错误
+   副本。
 
 ## MCP / HTTP
 

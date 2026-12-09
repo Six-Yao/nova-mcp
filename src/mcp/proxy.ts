@@ -15,6 +15,7 @@ import {
   type ManagedMcpProxyStore,
 } from "../core/api.js";
 import type { SessionService } from "../auth/api.js";
+import type { BrowserTokenIssuer } from "../core/api.js";
 
 const FORWARD_REQUEST_HEADERS = [
   "accept",
@@ -36,6 +37,7 @@ export interface ManagedProxyOptions {
   keyRing: KeyRing;
   clock: Clock;
   logger: Logger;
+  browserTokens?: BrowserTokenIssuer;
   fetch?: typeof fetch;
 }
 
@@ -72,6 +74,11 @@ export class ManagedMcpProxy {
       installation.scopes,
     );
     const dataToken = await this.options.sessions.issueDataToken(context.auth, mcp);
+    const browserToken = await this.options.browserTokens?.issue(
+      context.auth,
+      mcp,
+      installation,
+    );
 
     const sessionHash = context.clientSessionToken
       ? hmacToken(this.options.keyRing.tokenHmac, context.clientSessionToken)
@@ -121,6 +128,7 @@ export class ManagedMcpProxy {
     headers.set("authorization", `Bearer ${assertion.assertion}`);
     headers.set("x-nova-mcp-slug", mcp.slug);
     headers.set("x-nova-data-token", dataToken.token);
+    if (browserToken) headers.set("x-nova-browser-token", browserToken.token);
     if (upstreamSessionId) headers.set("mcp-session-id", upstreamSessionId);
 
     const method = request.method ?? "GET";

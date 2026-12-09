@@ -57,7 +57,8 @@ git diff --check
 | portal | `src/portal/` | `api.ts` | 浏览器登录、dashboard、安装页、HTML 外壳 | core, auth |
 | mcp | `src/mcp/` | `api.ts` | MCP 工具、身份裁决、Streamable HTTP、受管代理 | core, auth, oauth |
 | data | `src/data/` | `api.ts` | 南大数据面：资源注册、适配器、规范化、缓存、审计 | core, persistence |
-| server | `src/server/` | `api.ts` | HTTP 监听、路由、生命周期 | core, auth, oauth, portal, mcp, data |
+| browser | `src/browser/` | `api.ts` | 浏览器 token、会话授权、动作策略、审计与回收 | core |
+| server | `src/server/` | `api.ts` | HTTP 监听、路由、生命周期 | core, auth, oauth, portal, mcp, data, browser |
 | composition | `src/index.ts` | — | 只做装配和进程生命周期 | 全部 |
 
 ## 5. 边界规则
@@ -74,6 +75,9 @@ git diff --check
 - `data` 不直接访问 CAS 内部；需要用户会话时用 `NjuSessionAccess` 窄契约，由组合根
   注入。适配器不能接受任意 URL，也不能把原始 CASTGC、门户 Cookie 或上游原始 payload
   透给下游。
+- `browser` 不直接访问 Chromium 或数据库；用户会话授权走 `BrowserSessionAccess`
+  窄契约，审计走 `AuditPort`，浏览器执行走独立服务。只有配置指定的 Browser MCP
+  可以获得 `nju-browser:interact` 和短期 browser token。
 - `server` 只做路由、装配和生命周期，不写业务规则。
 - 新页面放 `portal`，新 MCP 工具放 `mcp`，新 HTTP 路由放 `server`，新表/查询放
   `persistence` + 新迁移，新数据源适配器放 `data/adapters/`。
@@ -94,6 +98,10 @@ git diff --check
   或 client name 推断。
 - 受管 MCP 上游只收到短期断言和协议头；客户端 `Authorization`、Cookie、
   `Mcp-Session-Id` 必须剥离。
+- 浏览器上游只收到短期 `nova-browser` token；CASTGC 只从 Nova 主进程发送到私有
+  browser-service，不落盘、不写日志，也不能进入 MCP 可见的响应。
+- 浏览器动作只接受声明式白名单，URL、重定向、子请求和 WebSocket 都复检配置的
+  origin；高风险能力必须由用户单独勾选确认，不能通过普通安装或工具调用跳过。
 - 数据面只接受已注册适配器的 namespace 和受控参数；每次请求复检 active 南大会话、
   安装状态和 scope；缓存只能按用户隔离。
 - 数据库只存哈希或密文；CASTGC、OAuth token、Agent session、登录 state 不得明文落库。

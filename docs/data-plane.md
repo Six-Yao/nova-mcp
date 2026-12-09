@@ -1,5 +1,5 @@
 ---
-date: 2026-12-07
+date: 2026-12-09
 status: current
 code:
   - src/mcp/proxy.ts
@@ -45,6 +45,8 @@ Nova 的资源端点；Nova 用该用户的 active 南大会话取数，规范�
 - 不做按 resource 单独申请 data token 的 token exchange。
 - 不把数据塞进身份断言，也不向第三方开放任意 URL 代理。
 - 不因 scope 存在就宣称上游接口已实现；resource 以 adapter 注册表为准。
+- 通用网页和 headless 交互不属于数据面；目标契约见
+  [`browser-access.md`](./browser-access.md)。
 
 ## 契约
 

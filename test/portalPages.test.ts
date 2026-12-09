@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { NOVA_VERSION } from "../src/core/api.js";
+import { BROWSER_SCOPE, NOVA_VERSION } from "../src/core/api.js";
 import type {
   DataResourceDescriptor,
   ManagedMcp,
@@ -244,6 +244,76 @@ test("consent page names the requester without exposing ids or scopes", () => {
   assert.doesNotMatch(text, /nju-academic:read/);
   assert.doesNotMatch(text, /nova_client_test/);
   assert.doesNotMatch(html, /type="checkbox"/);
+});
+
+test("consent page requires an unchecked browser risk acknowledgement", () => {
+  const html = renderConsent({
+    user: { user, njuSessionActive: true },
+    client,
+    params: {
+      client_id: client.clientId,
+      redirect_uri: client.redirectUris[0]!,
+      response_type: "code",
+      scope: BROWSER_SCOPE,
+      code_challenge: "a".repeat(43),
+      code_challenge_method: "S256",
+    },
+    browserRisk: {
+      allowedOrigins: ["https://ehallapp.nju.edu.cn"],
+      sessionTtlSeconds: 900,
+    },
+  });
+
+  assert.match(html, /高风险浏览器操作/);
+  assert.match(html, /name="browser_risk" value="yes" required/);
+  assert.match(html, /https:\/\/ehallapp\.nju\.edu\.cn/);
+  assert.doesNotMatch(html, /name="browser_risk"[^>]*checked/);
+});
+
+test("dashboard shows the browser risk gate on the install form", () => {
+  const browserMcp: ManagedMcp = {
+    ...mcp,
+    id: "88888888-8888-4888-8888-888888888888",
+    slug: "nju-browser",
+    name: "Browser",
+    allowedScopes: [BROWSER_SCOPE],
+  };
+  const html = renderDashboard({
+    user: { user, njuSessionActive: true },
+    installations: [],
+    availableMcps: [browserMcp],
+    agents: [agent],
+    clients: [clientGrant],
+    browserRisk: {
+      allowedOrigins: ["https://ehallapp.nju.edu.cn"],
+      sessionTtlSeconds: 900,
+    },
+  });
+
+  assert.match(html, /name="browser_risk" value="yes" required/);
+  assert.match(html, /高风险浏览器操作/);
+  assert.doesNotMatch(html, /name="browser_risk"[^>]*checked/);
+});
+
+test("dashboard does not offer browser install when the capability is disabled", () => {
+  const browserMcp: ManagedMcp = {
+    ...mcp,
+    id: "88888888-8888-4888-8888-888888888888",
+    slug: "nju-browser",
+    name: "Browser",
+    allowedScopes: [BROWSER_SCOPE],
+  };
+  const html = renderDashboard({
+    user: { user, njuSessionActive: true },
+    installations: [],
+    availableMcps: [browserMcp],
+    agents: [agent],
+    clients: [clientGrant],
+    browserRisk: null,
+  });
+
+  assert.match(html, /浏览器能力当前未启用/);
+  assert.doesNotMatch(html, /action="\/dashboard\/install"/);
 });
 
 test("docs overview links the task-oriented pages", () => {

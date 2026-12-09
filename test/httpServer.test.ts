@@ -3,10 +3,12 @@ import type { IncomingMessage } from "node:http";
 import test from "node:test";
 import {
   AppError,
+  BROWSER_SCOPE,
   NOVA_VERSION,
   createSilentLogger,
   loadConfig,
   type ManagedMcp,
+  type AppConfig,
 } from "../src/core/api.js";
 import { PortalCookieCodec } from "../src/portal/api.js";
 import { createHttpServer } from "../src/server/api.js";
@@ -14,16 +16,28 @@ import type { SessionService } from "../src/auth/api.js";
 import type { OAuthService } from "../src/oauth/api.js";
 import type { DataPlane } from "../src/data/api.js";
 import type { McpTools, ManagedMcpProxy } from "../src/mcp/api.js";
+import type { BrowserService } from "../src/browser/api.js";
 import { FakeResponse, fakeIncoming, finish } from "./fakeHttp.js";
 import { installation, user } from "./helpers.js";
 
 const clock = { now: () => new Date("2026-01-01T00:00:00Z") };
 
-function config() {
+function config(overrides: Record<string, string> = {}) {
   return loadConfig({
     NOVA_MASTER_KEY: Buffer.alloc(32, 9).toString("base64"),
     NOVA_DATABASE_URL: "postgres://unused",
     NOVA_PUBLIC_BASE_URL: "https://nova.example",
+    ...overrides,
+  });
+}
+
+function browserConfig(): AppConfig {
+  return config({
+    NOVA_BROWSER_ENABLED: "true",
+    NOVA_BROWSER_SERVICE_URL: "http://browser:3000",
+    NOVA_BROWSER_SERVICE_TOKEN: "b".repeat(32),
+    NOVA_BROWSER_MCP_SLUG: "nju-browser",
+    NOVA_BROWSER_ALLOWED_ORIGINS: "https://ehallapp.nju.edu.cn",
   });
 }
 
@@ -44,12 +58,14 @@ function mcp(name: string): ManagedMcp {
 }
 
 function serverUnderTest(overrides: {
+  config?: AppConfig;
   sessions?: Partial<SessionService>;
   oauth?: Partial<OAuthService>;
   data?: Partial<DataPlane>;
   proxy?: Partial<ManagedMcpProxy>;
+  browser?: Partial<BrowserService> | null;
 } = {}) {
-  const cfg = config();
+  const cfg = overrides.config ?? config();
   const sessions = {
     listPublishedManagedMcps: async () => [mcp("<script>alert(1)</script>")],
     createEmptyAgentSession: async () => ({
@@ -104,6 +120,7 @@ function serverUnderTest(overrides: {
     tools,
     proxy,
     data,
+    browser: (overrides.browser ?? null) as BrowserService | null,
   });
 }
 
@@ -135,6 +152,21 @@ test("health check reports the current Nova version", async () => {
   const response = await request(serverUnderTest(), "GET", "/healthz");
   assert.equal(response.statusCode, 200);
   assert.deepEqual(response.json(), { ok: true, version: NOVA_VERSION });
+});
+
+test("browser heartbeat stays below the browser-service lease", () => {
+  assert.throws(
+    () =>
+      config({
+        NOVA_BROWSER_ENABLED: "true",
+        NOVA_BROWSER_SERVICE_URL: "http://browser:3000",
+        NOVA_BROWSER_SERVICE_TOKEN: "b".repeat(32),
+        NOVA_BROWSER_MCP_SLUG: "nju-browser",
+        NOVA_BROWSER_ALLOWED_ORIGINS: "https://ehallapp.nju.edu.cn",
+        NOVA_BROWSER_HEARTBEAT_SECONDS: "61",
+      }),
+    /NOVA_BROWSER_HEARTBEAT_SECONDS/,
+  );
 });
 
 test("MCP initialize with ?session=1 creates an Agent session", async () => {
@@ -261,6 +293,157 @@ test("managed MCP and data endpoints require credentials", async () => {
   );
   const data = await request(serverUnderTest(), "GET", "/nju/v1/resources");
   assert.equal(data.statusCode, 401);
+});
+
+test("browser endpoints require a browser token and are disabled by default", async () => {
+  const missing = await request(
+    serverUnderTest(),
+    "POST",
+    "/nju/v1/browser/sessions",
+    { "content-type": "application/json" },
+    JSON.stringify({ mode: "nju" }),
+  );
+  assert.equal(missing.statusCode, 401);
+  assert.equal(
+    missing.json<{ error: { code: string } }>().error.code,
+    "AUTH_REQUIRED",
+  );
+
+  const disabled = await request(
+    serverUnderTest(),
+    "POST",
+    "/nju/v1/browser/sessions",
+    {
+      authorization: "Bearer browser-token",
+      "content-type": "application/json",
+    },
+    JSON.stringify({ mode: "nju" }),
+  );
+  assert.equal(disabled.statusCode, 403);
+  assert.equal(
+    disabled.json<{ error: { code: string } }>().error.code,
+    "BROWSER_DISABLED",
+  );
+});
+
+test("browser session endpoint delegates to the browser service", async () => {
+  let created: { token: string; mode: string } | null = null;
+  const response = await request(
+    serverUnderTest({
+      browser: {
+        create: async (token, input) => {
+          created = { token, mode: input.mode };
+          return {
+            sessionId: "nbs_aaaaaaaaaaaaaaaaaaaa",
+            expiresAt: new Date("2026-12-09T10:15:00Z"),
+            allowedOrigins: ["https://ehallapp.nju.edu.cn"],
+          };
+        },
+      },
+    }),
+    "POST",
+    "/nju/v1/browser/sessions",
+    {
+      authorization: "Bearer browser-token",
+      "content-type": "application/json",
+    },
+    JSON.stringify({ mode: "nju" }),
+  );
+  assert.equal(response.statusCode, 201);
+  assert.deepEqual(created, { token: "browser-token", mode: "nju" });
+  assert.deepEqual(response.json(), {
+    sessionId: "nbs_aaaaaaaaaaaaaaaaaaaa",
+    expiresAt: "2026-12-09T10:15:00.000Z",
+    allowedOrigins: ["https://ehallapp.nju.edu.cn"],
+  });
+});
+
+test("browser scope requires explicit risk acknowledgement during OAuth consent", async () => {
+  let authorized = false;
+  const oauthClient = {
+    clientId: "client-1",
+    clientSecretHash: null,
+    clientName: "Browser Client",
+    redirectUris: ["https://client.example/callback"],
+    grantTypes: ["authorization_code"],
+    tokenEndpointAuthMethod: "none" as const,
+    createdAt: clock.now(),
+    updatedAt: clock.now(),
+  };
+  const server = serverUnderTest({
+    config: browserConfig(),
+    sessions: {
+      getUser: async () => user,
+      hasActiveSession: async () => true,
+    },
+    oauth: {
+      validateAuthorizeRequest: async () => oauthClient,
+      authorize: async () => {
+        authorized = true;
+        return {
+          redirectUrl:
+            "https://client.example/callback?code=nova_ac_test&state=state-1",
+        };
+      },
+    },
+  });
+  const cookie = `nova_portal=${new PortalCookieCodec(
+    browserConfig().keyRing.cookieHmac,
+    clock,
+  ).encode(user.id, 3600)}`;
+  const authorize = new URLSearchParams({
+    client_id: "client-1",
+    redirect_uri: "https://client.example/callback",
+    response_type: "code",
+    scope: `nju-academic:read ${BROWSER_SCOPE}`,
+    state: "state-1",
+    code_challenge: "a".repeat(43),
+    code_challenge_method: "S256",
+  });
+
+  const consent = await request(
+    server,
+    "GET",
+    `/oauth/authorize?${authorize}`,
+    { cookie },
+  );
+  assert.equal(consent.statusCode, 200);
+  assert.match(consent.body(), /name="browser_risk" value="yes" required/);
+  assert.match(consent.body(), /https:\/\/ehallapp\.nju\.edu\.cn/);
+  assert.match(consent.body(), /https:\/\/authserver\.nju\.edu\.cn/);
+  assert.doesNotMatch(consent.body(), /checked/);
+
+  const rejectedForm = new URLSearchParams(authorize);
+  rejectedForm.set("decision", "allow");
+  const rejected = await request(
+    server,
+    "POST",
+    "/oauth/authorize",
+    {
+      cookie,
+      origin: "https://nova.example",
+      "content-type": "application/x-www-form-urlencoded",
+    },
+    rejectedForm.toString(),
+  );
+  assert.equal(rejected.statusCode, 400);
+  assert.equal(authorized, false);
+
+  const acceptedForm = new URLSearchParams(rejectedForm);
+  acceptedForm.set("browser_risk", "yes");
+  const accepted = await request(
+    server,
+    "POST",
+    "/oauth/authorize",
+    {
+      cookie,
+      origin: "https://nova.example",
+      "content-type": "application/x-www-form-urlencoded",
+    },
+    acceptedForm.toString(),
+  );
+  assert.equal(accepted.statusCode, 303);
+  assert.equal(authorized, true);
 });
 
 test("cross-site portal POST is rejected", async () => {

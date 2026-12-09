@@ -246,6 +246,8 @@ select{cursor:pointer;padding-right:34px;background-image:linear-gradient(45deg,
 .install-row p strong{display:block;color:var(--ink-2);font-size:14px;font-weight:600}
 .install-row p span{display:block;margin-top:2px;color:var(--ink-3);font-size:12px}
 .install-form{display:flex;justify-self:end;align-items:center;gap:8px;width:100%;max-width:300px}
+.install-form.high-risk{display:grid;gap:10px;max-width:420px}
+.install-form-row{display:flex;align-items:center;gap:8px}
 .install-form select{flex:1 1 170px;width:auto;min-width:0;min-height:38px;font-size:13px;padding-block:6px}
 .install-form button{flex:0 0 auto;min-height:38px;padding-inline:14px}
 .identity{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:13px 0;border-bottom:var(--hair)}
@@ -303,6 +305,16 @@ select{cursor:pointer;padding-right:34px;background-image:linear-gradient(45deg,
 .consent .field{text-align:left;max-width:400px;margin:0 auto}
 .consent .small{margin:18px auto 0;max-width:400px}
 .consent-actions{display:flex;justify-content:center;gap:10px;flex-wrap:wrap;margin-top:26px}
+.risk-card{margin:20px 0 0;padding:16px 18px;border:1px solid color-mix(in srgb,var(--danger) 38%,var(--rule));border-radius:12px;background:var(--danger-wash);text-align:left;font-size:13.5px;line-height:1.7;color:var(--ink-2)}
+.risk-card>strong{display:block;margin-bottom:4px;color:var(--danger);font-size:14px}
+.risk-card p{margin:8px 0}
+.risk-card .risk-meta{font-size:12.5px;color:var(--ink-3)}
+.risk-card code{overflow-wrap:anywhere}
+.risk-card.risk-disabled{border-color:var(--rule);background:var(--sheet-2)}
+.risk-card.risk-disabled>strong{color:var(--ink-2)}
+.checkbox-row{display:flex;align-items:flex-start;gap:10px;margin:14px 0 0;padding-top:12px;border-top:1px solid color-mix(in srgb,var(--danger) 18%,transparent);color:var(--ink);font-size:13px;font-weight:600;line-height:1.55;cursor:pointer}
+.checkbox-row input{flex:0 0 auto;width:18px;height:18px;min-height:0;margin:2px 0 0;padding:0;accent-color:var(--accent)}
+.consent .risk-card{max-width:430px;margin-inline:auto}
 .error-page{max-width:520px;margin:48px auto 0;text-align:center}
 .error-code{font-family:var(--serif);font-size:clamp(72px,12vw,112px);line-height:1;font-weight:700;letter-spacing:-.04em;color:var(--accent)}
 .error-page h1{margin-top:12px;font-size:clamp(26px,3.2vw,32px)}
@@ -338,6 +350,8 @@ footer{max-width:var(--measure);margin:0 auto;padding:26px var(--gutter) 48px;bo
   .install-row{grid-template-columns:1fr;gap:14px}
   .install-form,.install-row .inline{justify-self:stretch;max-width:none}
   .install-form{flex-wrap:wrap}
+  .install-form.high-risk{max-width:none}
+  .install-form-row{flex-wrap:wrap}
   .install-form select{flex:1 1 220px}
   .api-meta{grid-template-columns:1fr}
 }

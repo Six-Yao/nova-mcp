@@ -1,5 +1,5 @@
 ---
-date: 2026-12-05
+date: 2026-12-09
 status: current
 code:
   - src/portal/api.ts
@@ -44,7 +44,7 @@ Nova 保留自己的品牌标记和配色，不复制第三方站点的品牌或
 | `/docs/api/<namespace>/<resource>` | 单个资源的请求、参数、schema 和响应信封 |
 | `/docs/registration` | 受管 MCP 注册参数和上游要求 |
 | `/login` | 单一登录表单，保留返回路径和必要的错误提示 |
-| `/oauth/authorize` | 授权请求、请求方名称、设备备注和允许/取消动作 |
+| `/oauth/authorize` | 授权请求、请求方名称、设备备注、高风险确认和允许/取消动作 |
 | 错误页 | 状态码、可读说明和返回入口，由 `portal` 统一渲染 |
 
 首页只展示当前已发布 MCP 的名称和功能摘要。未登录用户进入应用详情时先完成登录；
@@ -78,6 +78,8 @@ Nova 保留自己的品牌标记和配色，不复制第三方站点的品牌或
 - 控制台分主区域和侧栏。主区域优先展示已安装 MCP 和可安装 MCP，侧栏展示账户状态、
   OAuth 授权和次要身份信息。
 - 安装动作使用 `POST /dashboard/install`，表单提交 MCP slug 和所选 principal。
+- 浏览器 MCP 的安装表单单独展示高风险说明、允许 origin、会话时长和撤销入口；
+  风险确认框默认不勾选，未勾选时服务端拒绝安装。
 - 卸载动作使用 `POST /dashboard/uninstall`，表单提交 MCP slug 和隐藏的 principal 标识。
 - OAuth 单客户端撤销继续使用 `POST /oauth/clients/revoke`。
 - 成功操作回到控制台对应分区，并通过 `ok` 查询参数显示一次结果提示。
@@ -94,6 +96,13 @@ Nova 保留自己的品牌标记和配色，不复制第三方站点的品牌或
 普通界面不展示 `client_id`、用户 UUID、Agent UUID、安装 ID、principal kind 或技术
 scope。应用 slug 只作为 `/apps/<slug>` 的路由标识出现；表单需要的身份标识只放在
 隐藏字段中。
+
+### 授权
+
+- OAuth 授权页继续展示请求方、设备备注和允许/取消动作。
+- 请求包含浏览器 scope 时，页面额外展示高风险说明、允许 origin、会话寿命和撤销
+  入口；风险确认框默认不勾选，未确认时服务端不签发授权码。
+- 普通 scope 不显示逐项勾选，风险确认只作用于浏览器能力。
 
 ### 文档
 

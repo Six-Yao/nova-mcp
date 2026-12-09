@@ -5,6 +5,7 @@ import {
   type Logger,
 } from "../core/api.js";
 import type { SessionService } from "../auth/api.js";
+import type { BrowserTokenIssuer } from "../core/api.js";
 import {
   HttpManagedMcpToolInvoker,
   type ManagedMcpToolInvoker,
@@ -33,6 +34,7 @@ export interface OAuthScopeLookup {
 
 export interface McpToolsOptions {
   oauthScopes?: OAuthScopeLookup;
+  browserTokens?: BrowserTokenIssuer;
   createInvoker?: (auth: AuthContext) => ManagedMcpToolInvoker;
 }
 
@@ -368,6 +370,9 @@ export class McpTools {
       sessions: this.sessions,
       auth,
       logger: this.logger,
+      ...(this.options.browserTokens
+        ? { browserTokens: this.options.browserTokens }
+        : {}),
     });
   }
 

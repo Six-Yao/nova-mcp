@@ -1,5 +1,9 @@
 import { escapeHtml, type OAuthClient } from "../../core/api.js";
 import { notice } from "../components.js";
+import {
+  browserRiskPanel,
+  type BrowserRiskNotice,
+} from "../components.js";
 import { heroMark, layout, type PageUser } from "../layout.js";
 
 function defaultDeviceLabel(clientName: string): string {
@@ -37,6 +41,7 @@ export interface ConsentPageInput {
   client: OAuthClient;
   params: Record<string, string>;
   error?: string;
+  browserRisk?: BrowserRiskNotice;
 }
 
 export function renderConsent(input: ConsentPageInput): string {
@@ -61,6 +66,7 @@ export function renderConsent(input: ConsentPageInput): string {
       <p class="field-note">用于在控制台区分同名客户端、设备或工作区。</p>
     </div>
     <p class="muted small">授权后，该客户端只能使用你已安装的 MCP。你可以随时在控制台撤销授权。</p>
+    ${input.browserRisk ? browserRiskPanel(input.browserRisk, "consent") : ""}
     <div class="consent-actions">
       <button type="submit" name="decision" value="allow">允许授权</button>
       <button type="submit" name="decision" value="deny" class="secondary">取消</button>

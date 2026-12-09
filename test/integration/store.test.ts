@@ -343,3 +343,55 @@ test(
     }
   },
 );
+
+test(
+  "audit event details persist as structured JSON",
+  { skip: databaseUrl ? false : "TEST_DATABASE_URL is not set" },
+  async () => {
+    const pool = createPool(databaseUrl!);
+    const store = createStore(pool);
+    try {
+      await runMigrations(pool, { logger: createSilentLogger() });
+      const now = new Date();
+      const user = await store.findOrCreateUser({
+        njuSub: `audit-${randomId()}`,
+        identity: {},
+        now,
+      });
+      await store.recordAudit({
+        userId: user.id,
+        principal: { kind: "agent", id: "agent-1" },
+        event: "browser_session_close",
+        managedMcpId: null,
+        namespace: "browser",
+        resource: null,
+        status: "ok",
+        durationMs: 5,
+        sizeBytes: null,
+        errorCode: null,
+        details: {
+          reason: "idle_timeout",
+          network: [{ method: "GET", status: 200 }],
+        },
+        createdAt: now,
+      });
+      const result = await pool.query<{
+        reason: string;
+        network: Array<{ method: string; status: number }>;
+      }>(
+        `SELECT details->>'reason' AS reason, details->'network' AS network
+         FROM nova.audit_events
+         WHERE user_id = $1 AND event = 'browser_session_close'
+         ORDER BY id DESC
+         LIMIT 1`,
+        [user.id],
+      );
+      assert.equal(result.rows[0]?.reason, "idle_timeout");
+      assert.deepEqual(result.rows[0]?.network, [
+        { method: "GET", status: 200 },
+      ]);
+    } finally {
+      await store.close();
+    }
+  },
+);
