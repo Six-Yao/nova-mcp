@@ -64,7 +64,7 @@ services:
       BROWSER_TMP_DIR: ${BROWSER_TMP_DIR:-}
     shm_size: "1gb"
     mem_limit: 2g
-    cpus: "2"
+    # Some container hosts do not expose CPU CFS quotas; memory and PID limits still apply.
     pids_limit: 512
     read_only: true
     security_opt:

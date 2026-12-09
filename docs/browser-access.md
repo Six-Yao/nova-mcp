@@ -303,8 +303,9 @@ Authorization: Bearer <browser token>
 | `src/persistence/` | 复用审计端口；首版不新增浏览器会话表 |
 
 浏览器服务必须使用独立 Docker 镜像，基于固定版本的 Playwright/Chromium 基础镜像，
-以非 root 用户运行，禁用 core dump，限制 CPU、内存、PID 和共享内存，不挂载宿主机
-目录，不暴露 Docker socket。
+以非 root 用户运行，禁用 core dump，限制内存、PID 和共享内存，不挂载宿主机目录，
+不暴露 Docker socket。支持 CPU CFS 配额的部署可以额外设置 CPU 上限；不支持 CFS 的
+宿主不能声明硬 CPU 配额，但仍须保留内存和 PID 限制。
 
 配置：
 
