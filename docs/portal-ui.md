@@ -40,6 +40,7 @@ Nova 保留自己的品牌标记和配色，不复制第三方站点的品牌或
 | `/docs/quick-start` | 客户端连接、OAuth 授权和首次安装 |
 | `/docs/identity` | principal、授权范围和身份断言 |
 | `/docs/data` | 数据面端点、资源发现和错误语义 |
+| `/docs/browser` | 浏览器能力的启用条件、端点、限制和安全边界 |
 | `/docs/api` | API 概览：按资源列出全部接口入口 |
 | `/docs/api/<namespace>/<resource>` | 单个资源的请求、参数、schema 和响应信封 |
 | `/docs/registration` | 受管 MCP 注册参数和上游要求 |

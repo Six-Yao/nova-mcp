@@ -61,6 +61,12 @@ const CONTRACT_PAGES: DocsNavItem[] = [
     description: "数据端点、资源发现和错误语义。",
   },
   {
+    id: "browser",
+    path: "/docs/browser",
+    title: "浏览器能力",
+    description: "专用 MCP 的受控网页交互。",
+  },
+  {
     id: "registration",
     path: "/docs/registration",
     title: "注册受管 MCP",
@@ -162,6 +168,15 @@ const META: Record<string, DocsPageMeta> = {
       { id: "errors", title: "错误语义" },
     ],
   },
+  browser: {
+    ...CONTRACT_PAGES[2]!,
+    toc: [
+      { id: "enable", title: "启用条件" },
+      { id: "endpoints", title: "端点与动作" },
+      { id: "limits", title: "限制与回收" },
+      { id: "security", title: "安全边界" },
+    ],
+  },
   api: {
     ...API_OVERVIEW,
     toc: [
@@ -171,7 +186,7 @@ const META: Record<string, DocsPageMeta> = {
     ],
   },
   registration: {
-    ...CONTRACT_PAGES[2]!,
+    ...CONTRACT_PAGES[3]!,
     toc: [
       { id: "parameters", title: "注册参数" },
       { id: "upstream", title: "上游要求" },
@@ -335,7 +350,7 @@ export function renderDocsIdentity(input: DocsPageInput): string {
 ${docsSection(
   "scope",
   "授权范围",
-  `<p>scope 按数据域划分，例如 <code>nju-academic:read</code> 覆盖该域内已发布的数据资源。受管 MCP 注册时声明的 <code>allowed_scopes</code> 是能力上限；Agent 安装整体授予上限，OAuth 安装授予客户端已授权范围与上限的交集。</p><p>用户在授权页整体确认范围，不逐项选择 resource。上游仍应按工具实际需要调用数据面。</p>`,
+  `<p>数据 scope 按数据域划分，例如 <code>nju-academic:read</code> 覆盖该域内已发布的数据资源。<code>nju-browser:interact</code> 是独立的高风险能力 scope，不对应任何数据 resource，只对专用 Browser MCP 生效。受管 MCP 注册时声明的 <code>allowed_scopes</code> 是能力上限；Agent 安装整体授予上限，OAuth 安装授予客户端已授权范围与上限的交集。</p><p>用户在授权页整体确认范围，不逐项选择 resource；浏览器能力还需要单独主动勾选风险确认。上游仍应按工具实际需要调用数据面。</p>`,
     )}
 ${docsSection(
   "assertion",
@@ -392,6 +407,51 @@ ${docsSection(
       ["424", "<code>UPSTREAM_UNAVAILABLE</code>", "上游系统不可用或不可解析"],
     ],
   )}<p>错误响应包含稳定 code、可读 message 和 requestId。排障使用 requestId，不把上游响应或内部异常直接展示给用户。</p>`,
+    )}`,
+    input,
+  );
+}
+
+export function renderDocsBrowser(input: DocsPageInput): string {
+  return renderDocsPage(
+    "browser",
+    `${docsSection(
+      "enable",
+      "启用条件",
+      `<p>浏览器能力默认关闭，只有部署启用后才可用。启用时只对一个专用 Browser MCP 开放，slug 由 <code>NOVA_BROWSER_MCP_SLUG</code> 指定；其他 MCP 即使声明了同名 scope 也不能创建会话。</p><p>能力 scope 为 <code>nju-browser:interact</code>，它授予的是以当前用户身份浏览已批准页面的能力上限，不是数据 resource。安装或 OAuth 授权时，用户必须主动勾选高风险说明，默认不勾选；未确认时不能完成安装或授权。</p>${notice("该能力可以执行点击、填写和提交，可能修改学校系统中的数据。由此产生的操作和后果由用户承担。", "info")}`,
+    )}
+${docsSection(
+  "endpoints",
+  "端点与动作",
+  `${codeBlock(
+    `POST   /nju/v1/browser/sessions
+POST   /nju/v1/browser/sessions/:id/actions
+DELETE /nju/v1/browser/sessions/:id
+Authorization: Bearer <browser token>`,
+    "HTTP",
+  )}<p>Nova 在代理请求时向上游注入 <code>X-Nova-Browser-Token</code>。Browser MCP 调用浏览器端点时，把它放进 <code>Authorization: Bearer</code>。browser token 与 data token 分离，只能访问浏览器端点。</p><p>所有动作走同一端点，支持 <code>navigate</code>、<code>click</code>、<code>fill</code>、<code>press</code>、<code>wait</code> 和 <code>snapshot</code>。动作载荷是声明式 JSON，不接受脚本、CDP、任意请求头或调用方指定的 origin 列表。<code>snapshot</code> 返回最终 URL、标题、DOM、文本和元素引用；导航后旧引用失效，需要重新 snapshot。</p>${dataTable(
+    ["错误码", "HTTP", "含义"],
+    [
+      ["<code>BROWSER_DISABLED</code>", "403", "部署未启用浏览器能力"],
+      ["<code>SCOPE_REQUIRED</code>", "403", "缺少 <code>nju-browser:interact</code>"],
+      ["<code>URL_NOT_ALLOWED</code>", "403", "URL 或重定向不在允许 origin"],
+      ["<code>BROWSER_SESSION_EXPIRED</code>", "410", "会话已过期或已关闭"],
+      ["<code>WAIT_TIMEOUT</code>", "504", "等待条件超时"],
+      ["<code>RESPONSE_TOO_LARGE</code>", "413", "snapshot 超过响应上限"],
+      ["<code>RATE_LIMITED</code>", "429", "超过动作或会话限额"],
+      ["<code>BROWSER_UNAVAILABLE</code>", "502", "浏览器服务不可用"],
+    ],
+  )}`,
+    )}
+${docsSection(
+  "limits",
+  "限制与回收",
+  `<p>每个用户同时最多一个会话；会话最大寿命 15 分钟，空闲 3 分钟后回收，每会话最多 100 个动作，单次动作超时 30 秒，单次 snapshot 最多 4 MiB。Nova 在会话存活期间发送心跳，浏览器服务超过 90 秒没有收到动作或心跳时视为控制面失联并回收。</p><p>卸载 MCP、撤销 OAuth 授权、退出登录或南大会话失效时，所有关联会话立即关闭，不等待自然过期。子 MCP 的退出信号只是优化，TTL、心跳和空闲回收始终生效。</p>`,
+    )}
+${docsSection(
+  "security",
+  "安全边界",
+  `<ul><li>子 MCP 永远拿不到 CASTGC、门户 Cookie、<code>Set-Cookie</code> 或上游响应头。</li><li>只允许配置过的南大 origin，页面子请求、重定向和跨 origin 导航都会复检；不支持任意公网 URL。</li><li>浏览器服务运行在独立容器和私有网络，不连接数据库，也不读取 Nova master key。</li><li>会话使用临时 context，不持久化 profile；结束后删除 Cookie 和本地存储。</li><li>DOM 是第三方不可信 HTML。MCP 如果把它渲染到自己的页面，必须自行清洗。</li><li>审计只记录动作类型、URL、网络请求元数据、耗时和错误码，不记录表单值或 DOM 正文。</li></ul>`,
     )}`,
     input,
   );
@@ -523,7 +583,7 @@ export function renderDocsRegistration(input: DocsPageInput): string {
           ["<code>name</code>", "用户可见名称"],
           ["<code>audience</code>", "身份断言的 audience，全局唯一，通常与 slug 相同"],
           ["<code>upstream_url</code>", "Streamable HTTP 地址，必须使用 HTTPS 且从 Nova 服务可达"],
-          ["<code>allowed_scopes</code>", "允许申请的数据能力上限，只能使用已发布 resource 的 scope"],
+          ["<code>allowed_scopes</code>", "允许申请的能力上限：数据 scope 只能使用已发布 resource 的 scope；<code>nju-browser:interact</code> 只授予专用 Browser MCP"],
           ["<code>description</code>", "目录中的功能摘要"],
           ["<code>required_attributes</code>", "可选身份属性白名单；省略表示只要求已登录"],
         ],

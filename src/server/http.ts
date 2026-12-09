@@ -41,6 +41,7 @@ import {
   renderDashboard,
   renderDocsApi,
   renderDocsApiResource,
+  renderDocsBrowser,
   renderDocsData,
   renderDocsIdentity,
   renderDocsOverview,
@@ -326,11 +327,13 @@ async function route(
             ? renderDocsIdentity(docsInput)
             : url.pathname === "/docs/data"
               ? renderDocsData(docsInput)
-              : url.pathname === "/docs/api"
-                ? renderDocsApi(docsInput)
-                : url.pathname === "/docs/registration"
-                  ? renderDocsRegistration(docsInput)
-                  : null);
+              : url.pathname === "/docs/browser"
+                ? renderDocsBrowser(docsInput)
+                : url.pathname === "/docs/api"
+                  ? renderDocsApi(docsInput)
+                  : url.pathname === "/docs/registration"
+                    ? renderDocsRegistration(docsInput)
+                    : null);
     if (!page) throw new AppError("NOT_FOUND", "文档页面不存在。");
     sendHtml(response, 200, page);
     return;

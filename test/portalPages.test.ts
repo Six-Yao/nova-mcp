@@ -13,6 +13,7 @@ import {
   renderDashboard,
   renderDocsApi,
   renderDocsApiResource,
+  renderDocsBrowser,
   renderDocsData,
   renderDocsIdentity,
   renderDocsOverview,
@@ -325,6 +326,7 @@ test("docs overview links the task-oriented pages", () => {
   assert.match(html, /href="\/docs\/quick-start"/);
   assert.match(html, /href="\/docs\/identity"/);
   assert.match(html, /href="\/docs\/data"/);
+  assert.match(html, /href="\/docs\/browser"/);
   assert.match(html, /href="\/docs\/api"/);
   assert.match(html, /href="\/docs\/registration"/);
   assert.match(html, /aria-current="page">文档概览/);
@@ -366,6 +368,25 @@ test("data docs link to the API reference and keep error semantics", () => {
   assert.doesNotMatch(html, /nju\.academic\.timetable|请求路径/);
   assert.match(html, /SCOPE_REQUIRED/);
   assert.match(html, /RESOURCE_NOT_FOUND/);
+});
+
+test("browser docs explain the dedicated MCP and high-risk boundary", () => {
+  const html = renderDocsBrowser({
+    baseUrl: "https://nova.example",
+    resources,
+  });
+
+  assert.match(html, /NOVA_BROWSER_MCP_SLUG/);
+  assert.match(html, /nju-browser:interact/);
+  assert.match(html, /X-Nova-Browser-Token/);
+  assert.match(html, /POST\s+\/nju\/v1\/browser\/sessions/);
+  assert.match(html, /navigate/);
+  assert.match(html, /snapshot/);
+  assert.match(html, /CASTGC/);
+  assert.match(html, /默认不勾选/);
+  assert.match(html, /URL_NOT_ALLOWED/);
+  assert.match(html, /<h1>浏览器能力<\/h1>/);
+  assert.match(html, /aria-current="page">浏览器能力/);
 });
 
 test("API reference lists each resource and the response envelope", () => {

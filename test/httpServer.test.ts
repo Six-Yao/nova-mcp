@@ -772,6 +772,11 @@ test("documentation routes render separate task pages", async () => {
   assert.equal(data.statusCode, 200);
   assert.match(data.body(), /SCOPE_REQUIRED/);
 
+  const browser = await request(server, "GET", "/docs/browser");
+  assert.equal(browser.statusCode, 200);
+  assert.match(browser.body(), /nju-browser:interact/);
+  assert.match(browser.body(), /URL_NOT_ALLOWED/);
+
   const api = await request(server, "GET", "/docs/api");
   assert.equal(api.statusCode, 200);
   assert.match(api.body(), /href="\/docs\/api\/academic\/timetable"/);

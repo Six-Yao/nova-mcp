@@ -11,6 +11,7 @@ export { renderConsent, renderLogin } from "./pages/auth.js";
 export {
   renderDocsApi,
   renderDocsApiResource,
+  renderDocsBrowser,
   renderDocsData,
   renderDocsIdentity,
   renderDocsOverview,
