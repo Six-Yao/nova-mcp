@@ -46,12 +46,14 @@ services:
       retries: 3
     networks:
       - nova
+      - browser
 
   browser:
     build:
       context: ./browser-service
     profiles:
       - browser
+    init: true
     restart: unless-stopped
     environment:
       BROWSER_LISTEN_HOST: 0.0.0.0
@@ -70,10 +72,11 @@ services:
     tmpfs:
       - /tmp:size=512m,noexec,nosuid,nodev
     networks:
-      - nova
+      - browser
 
 volumes:
   nova_pgdata:
 
 networks:
   nova:
+  browser:

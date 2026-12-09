@@ -331,7 +331,9 @@ Authorization: Bearer <browser token>
 ### 部署与验证
 
 主应用和浏览器服务使用独立镜像。compose 的 `browser` 服务挂在 `browser` profile
-下，不发布宿主机端口；启用时使用 `docker compose --profile browser up -d`。
+下，不发布宿主机端口，并加入独立的 `browser` 网络而不是数据库网络；启用时使用
+`docker compose --profile browser up -d`。`scripts/deploy-docker.sh` 会读取
+`.env` 中的 `NOVA_BROWSER_ENABLED` 并自动带上该 profile。
 `browser-service` 只读取自己的服务令牌、监听地址和并发上限，不读取 Nova 的数据库
 连接或 master key。浏览器服务默认使用 `/tmp/nova-browser` 存放临时 profile，可用
 `BROWSER_TMP_DIR` 覆盖；启动时清空该目录，退出时再次清理。

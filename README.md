@@ -72,7 +72,8 @@ Docker Compose 部署时，`app` 只发布到宿主机 `127.0.0.1:3000`，`db` �
 ```
 
 浏览器能力默认关闭。启用时在 `.env` 设置 `NOVA_BROWSER_ENABLED=true`、专用
-Browser MCP 和允许 origin，然后带上 profile 启动：
+Browser MCP 和允许 origin；`scripts/deploy-docker.sh` 会自动带上 `browser`
+profile。也可以手动启动：
 
 ```bash
 docker compose --profile browser up -d --build
