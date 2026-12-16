@@ -45,18 +45,13 @@ if [ ! -f .env ]; then
   unset db_password master_key
 fi
 
-compose_profile=
-if grep -Eq '^NOVA_BROWSER_ENABLED=(true|1|yes|on)$' .env; then
-  compose_profile="--profile browser"
-fi
-
 if [ "$reset" = 1 ]; then
-  docker compose $compose_profile down -v --remove-orphans
+  docker compose down -v --remove-orphans
 else
-  docker compose $compose_profile down --remove-orphans
+  docker compose down --remove-orphans
 fi
 
-docker compose $compose_profile up -d --build
+docker compose up -d --build
 
 attempt=1
 while [ "$attempt" -le 30 ]; do

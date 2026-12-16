@@ -4,10 +4,9 @@ import type {
   ManagedMcpInstallation,
   OAuthClientGrantView,
 } from "../../core/api.js";
-import { BROWSER_SCOPE, escapeHtml } from "../../core/api.js";
+import { escapeHtml } from "../../core/api.js";
 import {
   buildPrincipals,
-  browserRiskPanel,
   findPrincipal,
   identityRow,
   notice,
@@ -17,7 +16,6 @@ import {
   statusTag,
   type NoticeTone,
   type PrincipalOption,
-  type BrowserRiskNotice,
 } from "../components.js";
 import { layout, type PageUser } from "../layout.js";
 
@@ -32,7 +30,6 @@ export interface DashboardInput {
   availableMcps: ManagedMcp[];
   agents: Agent[];
   clients: OAuthClientGrantView[];
-  browserRisk?: BrowserRiskNotice | null;
   message?: string;
   messageTone?: NoticeTone;
 }
@@ -55,24 +52,16 @@ function installForm(
   mcp: ManagedMcp,
   choices: readonly PrincipalOption[],
   index: number,
-  browserRisk: BrowserRiskNotice | null | undefined,
 ): string {
   if (choices.length === 0) return "";
   const id = `install-principal-${index}`;
-  const highRisk = mcp.allowedScopes.includes(BROWSER_SCOPE);
-  if (highRisk && !browserRisk) {
-    return `<div class="install-form high-risk">${browserRiskPanel(null, `install-${index}`)}</div>`;
-  }
-  return `<form class="install-form${highRisk ? " high-risk" : ""}" method="post" action="/dashboard/install">
+  return `<form class="install-form" method="post" action="/dashboard/install">
   <input type="hidden" name="slug" value="${escapeHtml(mcp.slug)}">
-  <div class="install-form-row">
   <label for="${id}" class="sr-only">选择安装 ${escapeHtml(mcp.name)} 的身份</label>
   <select id="${id}" name="principal" aria-label="安装 ${escapeHtml(mcp.name)} 到" required>
     ${choices.map((principal) => `<option value="${escapeHtml(principal.value)}">${escapeHtml(optionLabel(principal))}</option>`).join("")}
   </select>
   <button type="submit">安装</button>
-  </div>
-  ${highRisk ? browserRiskPanel(browserRisk ?? null, `install-${index}`) : ""}
 </form>`;
 }
 
@@ -119,7 +108,7 @@ export function renderDashboard(input: DashboardInput): string {
       if (choices.length === 0) return "";
       return `<div class="install-row">
   <div><h3>${escapeHtml(mcp.name)}</h3><p>${escapeHtml(mcp.description || "未提供说明。")}</p></div>
-  ${installForm(mcp, choices, index, input.browserRisk)}
+  ${installForm(mcp, choices, index)}
 </div>`;
     })
     .join("");

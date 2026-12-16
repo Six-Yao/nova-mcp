@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { BROWSER_SCOPE, NOVA_VERSION } from "../src/core/api.js";
+import { NOVA_VERSION } from "../src/core/api.js";
 import type {
   DataResourceDescriptor,
   ManagedMcp,
@@ -13,7 +13,6 @@ import {
   renderDashboard,
   renderDocsApi,
   renderDocsApiResource,
-  renderDocsBrowser,
   renderDocsData,
   renderDocsIdentity,
   renderDocsOverview,
@@ -247,76 +246,6 @@ test("consent page names the requester without exposing ids or scopes", () => {
   assert.doesNotMatch(html, /type="checkbox"/);
 });
 
-test("consent page requires an unchecked browser risk acknowledgement", () => {
-  const html = renderConsent({
-    user: { user, njuSessionActive: true },
-    client,
-    params: {
-      client_id: client.clientId,
-      redirect_uri: client.redirectUris[0]!,
-      response_type: "code",
-      scope: BROWSER_SCOPE,
-      code_challenge: "a".repeat(43),
-      code_challenge_method: "S256",
-    },
-    browserRisk: {
-      allowedOrigins: ["https://ehallapp.nju.edu.cn"],
-      sessionTtlSeconds: 900,
-    },
-  });
-
-  assert.match(html, /高风险浏览器操作/);
-  assert.match(html, /name="browser_risk" value="yes" required/);
-  assert.match(html, /https:\/\/ehallapp\.nju\.edu\.cn/);
-  assert.doesNotMatch(html, /name="browser_risk"[^>]*checked/);
-});
-
-test("dashboard shows the browser risk gate on the install form", () => {
-  const browserMcp: ManagedMcp = {
-    ...mcp,
-    id: "88888888-8888-4888-8888-888888888888",
-    slug: "nju-browser",
-    name: "Browser",
-    allowedScopes: [BROWSER_SCOPE],
-  };
-  const html = renderDashboard({
-    user: { user, njuSessionActive: true },
-    installations: [],
-    availableMcps: [browserMcp],
-    agents: [agent],
-    clients: [clientGrant],
-    browserRisk: {
-      allowedOrigins: ["https://ehallapp.nju.edu.cn"],
-      sessionTtlSeconds: 900,
-    },
-  });
-
-  assert.match(html, /name="browser_risk" value="yes" required/);
-  assert.match(html, /高风险浏览器操作/);
-  assert.doesNotMatch(html, /name="browser_risk"[^>]*checked/);
-});
-
-test("dashboard does not offer browser install when the capability is disabled", () => {
-  const browserMcp: ManagedMcp = {
-    ...mcp,
-    id: "88888888-8888-4888-8888-888888888888",
-    slug: "nju-browser",
-    name: "Browser",
-    allowedScopes: [BROWSER_SCOPE],
-  };
-  const html = renderDashboard({
-    user: { user, njuSessionActive: true },
-    installations: [],
-    availableMcps: [browserMcp],
-    agents: [agent],
-    clients: [clientGrant],
-    browserRisk: null,
-  });
-
-  assert.match(html, /浏览器能力当前未启用/);
-  assert.doesNotMatch(html, /action="\/dashboard\/install"/);
-});
-
 test("docs overview links the task-oriented pages", () => {
   const html = renderDocsOverview({
     baseUrl: "https://nova.example",
@@ -326,7 +255,6 @@ test("docs overview links the task-oriented pages", () => {
   assert.match(html, /href="\/docs\/quick-start"/);
   assert.match(html, /href="\/docs\/identity"/);
   assert.match(html, /href="\/docs\/data"/);
-  assert.match(html, /href="\/docs\/browser"/);
   assert.match(html, /href="\/docs\/api"/);
   assert.match(html, /href="\/docs\/registration"/);
   assert.match(html, /aria-current="page">文档概览/);
@@ -368,25 +296,6 @@ test("data docs link to the API reference and keep error semantics", () => {
   assert.doesNotMatch(html, /nju\.academic\.timetable|请求路径/);
   assert.match(html, /SCOPE_REQUIRED/);
   assert.match(html, /RESOURCE_NOT_FOUND/);
-});
-
-test("browser docs explain the dedicated MCP and high-risk boundary", () => {
-  const html = renderDocsBrowser({
-    baseUrl: "https://nova.example",
-    resources,
-  });
-
-  assert.match(html, /NOVA_BROWSER_MCP_SLUG/);
-  assert.match(html, /nju-browser:interact/);
-  assert.match(html, /X-Nova-Browser-Token/);
-  assert.match(html, /POST\s+\/nju\/v1\/browser\/sessions/);
-  assert.match(html, /navigate/);
-  assert.match(html, /snapshot/);
-  assert.match(html, /CASTGC/);
-  assert.match(html, /默认不勾选/);
-  assert.match(html, /URL_NOT_ALLOWED/);
-  assert.match(html, /<h1>浏览器能力<\/h1>/);
-  assert.match(html, /aria-current="page">浏览器能力/);
 });
 
 test("API reference lists each resource and the response envelope", () => {

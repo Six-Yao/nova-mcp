@@ -1,6 +1,5 @@
 import {
   AppError,
-  BROWSER_SCOPE,
   decryptSecret,
   encryptSecret,
   hmacToken,
@@ -11,11 +10,6 @@ import {
   signJwt,
   type Agent,
   type AuthContext,
-  type BrowserCloseReason,
-  type BrowserSessionAccess,
-  type BrowserSessionAccessInput,
-  type BrowserSessionControl,
-  type BrowserSessionGrant,
   type Clock,
   type IdentityAssertion,
   type KeyRing,
@@ -47,10 +41,7 @@ export interface SessionServiceOptions {
   assertionTtlSeconds: number;
   dataTokenTtlSeconds: number;
   agentSessionTtlSeconds: number;
-  browserEnabled?: boolean;
-  browserMcpSlug?: string;
   oauthAdmin?: OAuthGrantAdmin;
-  browserSessions?: BrowserSessionControl;
 }
 
 function identitySatisfied(
@@ -65,7 +56,7 @@ function identitySatisfied(
   return true;
 }
 
-export class SessionService implements SessionLookup, BrowserSessionAccess {
+export class SessionService implements SessionLookup {
   constructor(private readonly options: SessionServiceOptions) {}
 
   private get store(): Store {
@@ -257,60 +248,6 @@ export class SessionService implements SessionLookup, BrowserSessionAccess {
     return this.store.requireActiveNjuSession(userId);
   }
 
-  async authorize(
-    input: BrowserSessionAccessInput,
-  ): Promise<BrowserSessionGrant> {
-    if (!input.scopes.includes(BROWSER_SCOPE)) {
-      throw new AppError("SCOPE_REQUIRED", `需要 ${BROWSER_SCOPE}。`);
-    }
-    const installation = await this.store.getInstallationById(
-      input.installationId,
-    );
-    if (
-      !installation ||
-      installation.revokedAt ||
-      installation.userId !== input.userId ||
-      installation.principalKind !== input.principal.kind ||
-      installation.principalId !== input.principal.id ||
-      installation.managedMcpId !== input.managedMcpId ||
-      !isScopeSubset(input.scopes, installation.scopes)
-    ) {
-      throw new AppError("ACCESS_DENIED", "浏览器安装已撤销或授权已变化。");
-    }
-    const managedMcp = await this.store.getManagedMcpById(input.managedMcpId);
-    if (
-      !managedMcp ||
-      managedMcp.status !== "published" ||
-      !isScopeSubset(input.scopes, managedMcp.allowedScopes)
-    ) {
-      throw new AppError("ACCESS_DENIED", "浏览器 MCP 已停用或授权已变化。");
-    }
-    if (!managedMcp.allowedScopes.includes(BROWSER_SCOPE)) {
-      throw new AppError("SCOPE_REQUIRED", `该 MCP 未开放 ${BROWSER_SCOPE}。`);
-    }
-    const session = await this.store.requireActiveNjuSession(input.userId);
-    let castgc: string;
-    try {
-      castgc = decryptSecret(
-        this.options.keyRing.castgc,
-        session.castgcEnvelope,
-        session.id,
-      );
-    } catch {
-      await this.store.expireNjuSession(session.id, this.options.clock.now());
-      throw new AppError("NO_ACTIVE_SESSION", "南京大学会话无法恢复。");
-    }
-    return {
-      userId: input.userId,
-      principal: input.principal,
-      managedMcp,
-      installation,
-      session,
-      scopes: input.scopes,
-      castgc,
-    };
-  }
-
   async assertion(
     context: AuthContext,
     audience: string,
@@ -445,9 +382,6 @@ export class SessionService implements SessionLookup, BrowserSessionAccess {
 
   async logout(userId: string): Promise<void> {
     const now = this.options.clock.now();
-    await this.closeBrowser(
-      () => this.options.browserSessions?.closeForUser(userId, "logout"),
-    );
     await this.store.revokeNjuSessions(userId, now);
     await this.store.revokeAgentSessionsForUser(userId, now);
     const installations = await this.store.listInstallationsForUser(userId);
@@ -459,13 +393,6 @@ export class SessionService implements SessionLookup, BrowserSessionAccess {
   }
 
   async revokeOAuthClientGrant(userId: string, clientId: string): Promise<void> {
-    await this.closeBrowser(() =>
-      this.options.browserSessions?.closeForPrincipal(
-        userId,
-        { kind: "oauth_client", id: clientId },
-        "oauth_revoked",
-      ),
-    );
     await this.store.revokeManagedMcpForOAuthClient({
       userId,
       clientId,
@@ -540,7 +467,6 @@ export class SessionService implements SessionLookup, BrowserSessionAccess {
     principal: Principal;
     slug: string;
     scopes: string[];
-    riskAcknowledged?: boolean;
   }): Promise<ManagedMcpInstallation> {
     const mcp = await this.store.getManagedMcpBySlug(input.slug);
     if (!mcp || mcp.status !== "published") {
@@ -551,17 +477,6 @@ export class SessionService implements SessionLookup, BrowserSessionAccess {
     this.validateScopes(scopes);
     if (!isScopeSubset(scopes, mcp.allowedScopes)) {
       throw new AppError("ACCESS_DENIED", "安装 scope 超出该 MCP 的允许范围。");
-    }
-    if (scopes.includes(BROWSER_SCOPE)) {
-      if (!this.options.browserEnabled) {
-        throw new AppError("BROWSER_DISABLED", "浏览器能力未启用。");
-      }
-      if (mcp.slug !== this.options.browserMcpSlug) {
-        throw new AppError("ACCESS_DENIED", "该 MCP 不是浏览器专用 MCP。");
-      }
-      if (input.riskAcknowledged !== true) {
-        throw new AppError("ACCESS_DENIED", "浏览器 MCP 只能在门户确认风险后安装。");
-      }
     }
     if (input.principal.kind === "agent") {
       const agent = await this.store.findAgentById(input.principal.id);
@@ -601,12 +516,6 @@ export class SessionService implements SessionLookup, BrowserSessionAccess {
       installation.id,
       this.options.clock.now(),
     );
-    await this.closeBrowser(() =>
-      this.options.browserSessions?.closeForInstallation(
-        installation.id,
-        "uninstalled",
-      ),
-    );
     await this.store.deleteManagedSessionsForPrincipal({
       userId: input.userId,
       principal: input.principal,
@@ -618,27 +527,7 @@ export class SessionService implements SessionLookup, BrowserSessionAccess {
   }
 
   async revokeAgentSession(sessionId: string): Promise<void> {
-    const transport = await this.store.getAgentSessionById(sessionId);
     await this.store.revokeAgentSession(sessionId, this.options.clock.now());
-    if (transport?.userId && transport.agentId) {
-      await this.closeBrowser(() =>
-        this.options.browserSessions?.closeForPrincipal(
-          transport.userId!,
-          { kind: "agent", id: transport.agentId! },
-          "agent_session_ended",
-        ),
-      );
-    }
-  }
-
-  private async closeBrowser(
-    close: (() => Promise<void> | undefined) | undefined,
-  ): Promise<void> {
-    try {
-      await close?.();
-    } catch (error) {
-      this.options.logger.warn("browser session cleanup failed", { error });
-    }
   }
 
   private validateScopes(scopes: string[]): void {
@@ -679,7 +568,6 @@ export interface KeepaliveOptions {
   clock: Clock;
   logger: Logger;
   intervalMs: number;
-  browserSessions?: BrowserSessionControl;
 }
 
 export class KeepaliveService {
@@ -715,10 +603,6 @@ export class KeepaliveService {
             session.id,
             this.options.clock.now(),
           );
-          await this.closeBrowser(
-            session.userId,
-            "logout",
-          );
           expired += 1;
         } else {
           this.options.logger.warn("keepalive deferred", {
@@ -730,13 +614,5 @@ export class KeepaliveService {
       }
     }
     return { checked: sessions.length, expired };
-  }
-
-  private async closeBrowser(userId: string, reason: BrowserCloseReason): Promise<void> {
-    try {
-      await this.options.browserSessions?.closeForUser(userId, reason);
-    } catch (error) {
-      this.options.logger.warn("browser session cleanup failed", { error });
-    }
   }
 }

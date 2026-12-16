@@ -3,7 +3,6 @@ export type AgentId = string;
 export type ManagedMcpId = string;
 export type InstallationId = string;
 export type PrincipalKind = "agent" | "oauth_client";
-export const BROWSER_SCOPE = "nju-browser:interact";
 
 export interface NjuIdentity {
   [attribute: string]: string[];
@@ -217,6 +216,5 @@ export interface AuditEvent {
   durationMs: number;
   sizeBytes: number | null;
   errorCode: string | null;
-  details: Record<string, unknown> | null;
   createdAt: Date;
 }

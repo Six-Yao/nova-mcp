@@ -7,7 +7,6 @@ import {
   type ManagedMcp,
 } from "../core/api.js";
 import type { SessionService } from "../auth/api.js";
-import type { BrowserTokenIssuer } from "../core/api.js";
 import type { McpToolResult } from "./tools.js";
 
 const MAX_RESPONSE_BYTES = 4 * 1024 * 1024;
@@ -29,7 +28,6 @@ export interface ManagedMcpToolInvokerOptions {
   sessions: SessionService;
   auth: AuthContext;
   logger: Logger;
-  browserTokens?: BrowserTokenIssuer;
   fetch?: typeof fetch;
   timeoutMs?: number;
 }
@@ -39,7 +37,6 @@ interface UpstreamSession {
   url: URL;
   assertion: string;
   dataToken: string;
-  browserToken: string | null;
   sessionId: string | null;
 }
 
@@ -115,17 +112,11 @@ export class HttpManagedMcpToolInvoker implements ManagedMcpToolInvoker {
       this.options.auth,
       mcp,
     );
-    const browserToken = await this.options.browserTokens?.issue(
-      this.options.auth,
-      mcp,
-      installation,
-    );
     const session: UpstreamSession = {
       mcp,
       url: new URL(mcp.upstreamUrl),
       assertion: assertion.assertion,
       dataToken: dataToken.token,
-      browserToken: browserToken?.token ?? null,
       sessionId: null,
     };
     try {
@@ -242,9 +233,6 @@ export class HttpManagedMcpToolInvoker implements ManagedMcpToolInvoker {
       "x-nova-data-token": session.dataToken,
     });
     if (session.sessionId) headers.set("mcp-session-id", session.sessionId);
-    if (session.browserToken) {
-      headers.set("x-nova-browser-token", session.browserToken);
-    }
     return headers;
   }
 

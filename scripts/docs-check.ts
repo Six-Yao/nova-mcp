@@ -42,12 +42,6 @@ const REQUIRED_SECTIONS: Record<string, string[]> = {
     "## 安全与错误",
     "## 曾经否决的方案",
   ],
-  "browser-access.md": [
-    "## 是什么",
-    "## 契约",
-    "## 安全与错误",
-    "## 曾经否决的方案",
-  ],
   "portal-ui.md": [
     "## 是什么",
     "## 页面职责",
@@ -78,7 +72,6 @@ const TITLES: Record<string, string> = {
   "oauth-grants.md": "OAuth Grants",
   "data-plane.md": "Data Plane",
   "data-adapters.md": "Data Adapters",
-  "browser-access.md": "Browser Access",
   "portal-ui.md": "Portal UI",
   "invariants.md": "Invariants",
 };

@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import {
   AppError,
-  BROWSER_SCOPE,
   NOVA_VERSION,
   applySecurityHeaders,
   asAppError,
@@ -10,7 +9,6 @@ import {
   headerValue,
   isSameOriginRequest,
   parseCookies,
-  parseScopes,
   publicJwk,
   readForm,
   readJson,
@@ -28,7 +26,6 @@ import {
   type Logger,
 } from "../core/api.js";
 import type { SessionService } from "../auth/api.js";
-import type { BrowserService } from "../browser/api.js";
 import {
   isValidClientId,
   type AuthorizeRequest,
@@ -41,7 +38,6 @@ import {
   renderDashboard,
   renderDocsApi,
   renderDocsApiResource,
-  renderDocsBrowser,
   renderDocsData,
   renderDocsIdentity,
   renderDocsOverview,
@@ -68,7 +64,6 @@ export interface ServerOptions {
   tools: McpTools;
   proxy: ManagedMcpProxy;
   data: DataPlane;
-  browser: BrowserService | null;
 }
 
 interface RequestState {
@@ -87,35 +82,6 @@ function decodePathSegment(value: string): string {
     return decodeURIComponent(value);
   } catch {
     throw new AppError("NOT_FOUND", "路径不存在。");
-  }
-}
-
-function requireBrowserToken(request: IncomingMessage): string {
-  const token = bearerToken(request);
-  if (!token) throw new AppError("AUTH_REQUIRED", "缺少 browser token。");
-  return token;
-}
-
-function browserRiskNotice(
-  options: ServerOptions,
-): { allowedOrigins: string[]; sessionTtlSeconds: number } | null {
-  if (!options.config.browser) return null;
-  return {
-    allowedOrigins: [
-      ...new Set([
-        options.config.browser.authOrigin,
-        ...options.config.browser.allowedOrigins,
-      ]),
-    ],
-    sessionTtlSeconds: options.config.browser.sessionTtlSeconds,
-  };
-}
-
-function requestsBrowserScope(scope: string): boolean {
-  try {
-    return parseScopes(scope).includes(BROWSER_SCOPE);
-  } catch {
-    return false;
   }
 }
 
@@ -327,13 +293,11 @@ async function route(
             ? renderDocsIdentity(docsInput)
             : url.pathname === "/docs/data"
               ? renderDocsData(docsInput)
-              : url.pathname === "/docs/browser"
-                ? renderDocsBrowser(docsInput)
-                : url.pathname === "/docs/api"
-                  ? renderDocsApi(docsInput)
-                  : url.pathname === "/docs/registration"
-                    ? renderDocsRegistration(docsInput)
-                    : null);
+              : url.pathname === "/docs/api"
+                ? renderDocsApi(docsInput)
+                : url.pathname === "/docs/registration"
+                  ? renderDocsRegistration(docsInput)
+                  : null);
     if (!page) throw new AppError("NOT_FOUND", "文档页面不存在。");
     sendHtml(response, 200, page);
     return;
@@ -548,61 +512,6 @@ async function route(
     return;
   }
 
-  if (method === "POST" && url.pathname === "/nju/v1/browser/sessions") {
-    const body = await readJson<Record<string, unknown>>(request, 16 * 1024);
-    const token = requireBrowserToken(request);
-    if (body.mode !== "nju") {
-      throw new AppError("INVALID_ACTION", "浏览器模式不受支持。");
-    }
-    if (!options.browser) {
-      throw new AppError("BROWSER_DISABLED", "浏览器能力未启用。");
-    }
-    const created = await options.browser.create(token, { mode: "nju" });
-    sendJson(
-      response,
-      201,
-      {
-        sessionId: created.sessionId,
-        expiresAt: created.expiresAt.toISOString(),
-        allowedOrigins: created.allowedOrigins,
-      },
-      { "Cache-Control": "private, no-store" },
-    );
-    return;
-  }
-  const browserActionMatch =
-    /^\/nju\/v1\/browser\/sessions\/([^/]+)\/actions$/.exec(url.pathname);
-  if (method === "POST" && browserActionMatch?.[1]) {
-    const token = requireBrowserToken(request);
-    if (!options.browser) {
-      throw new AppError("BROWSER_DISABLED", "浏览器能力未启用。");
-    }
-    const body = await readJson<Record<string, unknown>>(request, 256 * 1024);
-    const result = await options.browser.action(
-      token,
-      decodePathSegment(browserActionMatch[1]),
-      body,
-      state.requestId,
-    );
-    sendJson(response, 200, result, { "Cache-Control": "private, no-store" });
-    return;
-  }
-  const browserSessionMatch =
-    /^\/nju\/v1\/browser\/sessions\/([^/]+)$/.exec(url.pathname);
-  if (method === "DELETE" && browserSessionMatch?.[1]) {
-    const token = requireBrowserToken(request);
-    if (!options.browser) {
-      throw new AppError("BROWSER_DISABLED", "浏览器能力未启用。");
-    }
-    await options.browser.delete(
-      token,
-      decodePathSegment(browserSessionMatch[1]),
-    );
-    response.writeHead(204, { "Cache-Control": "private, no-store" });
-    response.end();
-    return;
-  }
-
   if (method === "GET" && url.pathname === "/nju/v1/resources") {
     const token = bearerToken(request);
     if (!token) throw new AppError("AUTH_REQUIRED", "缺少 data token。");
@@ -675,7 +584,6 @@ async function sendDashboard(
       availableMcps,
       agents,
       clients,
-      browserRisk: browserRiskNotice(options),
       ...result,
     }),
   );
@@ -728,9 +636,6 @@ async function handleDashboardInstall(
       principal,
       slug,
       scopes,
-      ...(form.get("browser_risk") === "yes"
-        ? { riskAcknowledged: true }
-        : {}),
     });
     redirect(response, "/dashboard?ok=installed#installed");
   } catch (error) {
@@ -792,7 +697,6 @@ async function handleAuthorize(
   };
   let decision: string | null = null;
   let deviceLabel: string | null = null;
-  let browserRiskAcknowledged = false;
   if (method === "GET") {
     values = {
       client_id: url.searchParams.get("client_id"),
@@ -810,7 +714,6 @@ async function handleAuthorize(
     const form = await readForm(request);
     decision = form.get("decision");
     deviceLabel = form.get("device_label");
-    browserRiskAcknowledged = form.get("browser_risk") === "yes";
     values = {
       client_id: form.get("client_id"),
       redirect_uri: form.get("redirect_uri"),
@@ -823,13 +726,6 @@ async function handleAuthorize(
   }
   const authorize = authorizeRequestFromValues(values);
   const client = await options.oauth.validateAuthorizeRequest(authorize);
-  const browserScopeRequested = requestsBrowserScope(authorize.scope);
-  if (browserScopeRequested && !options.config.browser) {
-    throw new AppError("ACCESS_DENIED", "浏览器能力未启用。");
-  }
-  const risk = browserScopeRequested
-    ? browserRiskNotice(options)!
-    : undefined;
   const current = await currentBrowser(options, request);
   if (!current) {
     if (method === "GET") {
@@ -877,7 +773,6 @@ async function handleAuthorize(
           code_challenge: authorize.codeChallenge,
           code_challenge_method: authorize.codeChallengeMethod,
         },
-        ...(risk ? { browserRisk: risk } : {}),
       }),
     );
     return;
@@ -888,28 +783,6 @@ async function handleAuthorize(
     target.searchParams.set("error", "access_denied");
     if (authorize.state) target.searchParams.set("state", authorize.state);
     redirect(response, target.toString());
-    return;
-  }
-  if (browserScopeRequested && !browserRiskAcknowledged) {
-    sendHtml(
-      response,
-      400,
-      renderConsent({
-        user: current.page,
-        client,
-        params: {
-          client_id: authorize.clientId,
-          redirect_uri: authorize.redirectUri,
-          response_type: authorize.responseType,
-          scope: authorize.scope,
-          ...(authorize.state ? { state: authorize.state } : {}),
-          code_challenge: authorize.codeChallenge,
-          code_challenge_method: authorize.codeChallengeMethod,
-        },
-        error: "必须主动确认高风险浏览器操作后才能继续授权。",
-        browserRisk: risk,
-      }),
-    );
     return;
   }
   const result = await options.oauth.authorize({

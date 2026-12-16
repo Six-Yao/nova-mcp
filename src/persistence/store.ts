@@ -1315,15 +1315,13 @@ export class PostgresStore implements Store {
     durationMs: number;
     sizeBytes: number | null;
     errorCode: string | null;
-    details?: Record<string, unknown> | null;
     createdAt: Date;
   }): Promise<void> {
     await this.query(
       `INSERT INTO nova.audit_events
          (user_id, principal_kind, principal_id, event, managed_mcp_id,
-          namespace, resource, status, duration_ms, size_bytes, error_code,
-          details, created_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::jsonb, $13)`,
+          namespace, resource, status, duration_ms, size_bytes, error_code, created_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
       [
         event.userId,
         event.principal?.kind ?? null,
@@ -1336,9 +1334,6 @@ export class PostgresStore implements Store {
         event.durationMs,
         event.sizeBytes,
         event.errorCode,
-        event.details === undefined || event.details === null
-          ? null
-          : JSON.stringify(event.details),
         event.createdAt,
       ],
     );
