@@ -20,6 +20,7 @@
 | 新 Agent / 维护者 | `AGENTS.md` → `docs/AGENTS.md` → `architecture.md` → `invariants.md` |
 | 身份/受管 MCP | `managed-mcp.md` → `mcp-catalog.md` → `oauth-grants.md` → `invariants.md` → `architecture.md` |
 | 浏览器能力 | `browser-access.md` → `managed-mcp.md` → `invariants.md` → `architecture.md` |
+| 文件交付 | `file-delivery.md` → `managed-mcp.md` → `invariants.md` → `architecture.md` |
 | 数据面 | `data-plane.md` → `data-adapters.md` → `architecture.md` → `invariants.md` |
 | 数据查询扩展 | `data-plane.md` → `data-query-expansion.md` → `data-adapters.md` → `invariants.md` |
 | 下游 MCP 接入 | `managed-mcp.md` → `mcp-catalog.md` → `oauth-grants.md` → `data-plane.md` |
@@ -35,6 +36,7 @@
 | `docs/architecture.md` | current | 模块、依赖矩阵、能力边界 |
 | `docs/managed-mcp.md` | current | 受管 MCP 身份与代理契约 |
 | `docs/browser-access.md` | current | 浏览器提供者契约、自动登录握手与 CAS 交接 |
+| `docs/file-delivery.md` | target | Box 自动开通、文件交付控制面与清理契约 |
 | `docs/mcp-catalog.md` | current | 主 MCP 的 MCP 目录、安装、工具发现与调用契约 |
 | `docs/oauth-grants.md` | current | OAuth 设备备注与单客户端撤销契约 |
 | `docs/data-plane.md` | current | 南大数据面接入契约与数据格式 |
@@ -52,6 +54,7 @@
 | 目标模块边界和依赖矩阵 | `docs/architecture.md` |
 | 下游身份断言与代理行为 | `docs/managed-mcp.md` |
 | 浏览器提供者、自动登录握手与 CAS 交接 | `docs/browser-access.md` |
+| Box 自动开通、文件交付控制面与清理契约 | `docs/file-delivery.md` |
 | 可用 MCP 目录与工具发现 | `docs/mcp-catalog.md` |
 | OAuth 设备备注与单客户端撤销 | `docs/oauth-grants.md` |
 | 下游数据 resource、参数、DTO、token、错误码 | `docs/data-plane.md` |
