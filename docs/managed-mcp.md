@@ -1,5 +1,5 @@
 ---
-date: 2026-12-01
+date: 2026-12-22
 status: current
 code:
   - src/mcp/proxy.ts
@@ -20,7 +20,9 @@ code:
 上游不需要实现南京大学登录，也永远接触不到密码、CASTGC、门户 Cookie、Agent 会话或
 OAuth 令牌。它拿到的是“这个用户、这个 principal、这个 MCP、这些 scope”的短期证明。
 
-受管 MCP 只解决身份；用户数据由数据面按需提供，见 [`data-plane.md`](./data-plane.md)。
+受管 MCP 解决身份与能力授权；用户数据由数据面按需提供，见
+[`data-plane.md`](./data-plane.md)，文件交付由独立控制面提供，见
+[`file-delivery.md`](./file-delivery.md)。文件正文不经过受管 MCP 代理或 Nova。
 主 MCP 的目录、安装、工具发现和通用调用契约见
 [`mcp-catalog.md`](./mcp-catalog.md)。
 
@@ -125,6 +127,8 @@ nova.users 1:n nova.managed_mcp_installations
 
 - 客户端原始 `Authorization`、Cookie、`Mcp-Session-Id` 不转发给上游；
 - 上游收到 `Authorization: Bearer <short-lived JWT>` 和 `X-Nova-MCP-Slug: <slug>`；
+- 上游收到 `X-Nova-Data-Token`；安装 scope 包含 `nova-file:deliver` 时，另收到
+  `X-Nova-File-Token`，否则不发送该头；
 - 网关只透传 `accept`、`content-type`、`mcp-protocol-version`、`last-event-id` 等
   协议头；
 - 上游返回的 `Mcp-Session-Id` 用 AES-256-GCM 封装后存入
@@ -221,10 +225,10 @@ JWT claims：
 下游验签的最小示例见 [`examples/verify-assertion.mjs`](../examples/verify-assertion.mjs)；
 本文件只定义必须检查的契约。
 
-## 数据访问
+## 数据与文件访问
 
-身份断言只回答“是谁、哪个 principal、被授权了什么 scope”，不携带课表、成绩等数据。
-上游需要南大数据时，使用断言或数据 token 调用数据面：
+身份断言只回答“是谁、哪个 principal、被授权了什么 scope”，不携带课表、成绩或文件
+内容。上游需要南大数据时，使用 `X-Nova-Data-Token` 调用数据面：
 
 ```text
 上游 MCP ── GET /nju/v1/resources/:namespace/:resource ──► Nova 数据面
@@ -232,7 +236,12 @@ JWT claims：
 
 数据面的 resource、scope、token、错误码和 retention 见
 [`data-plane.md`](./data-plane.md)。受管 MCP 的 `allowed_scopes` 同时限制它可以申请的
-身份 scope 和数据 scope；数据面会再次检查安装和 active 会话。
+身份 scope、数据 scope 和文件交付能力；数据面会再次检查安装和 active 会话。
+
+上游需要交付文件时，把 `X-Nova-File-Token` 放入 `Authorization: Bearer`，调用文件
+控制面取得目录级上传链接或单文件下载链接，文件正文直接写入 Box 或由本地 Agent
+下载。file token 的 claims、TTL、交付目录和错误语义见
+[`file-delivery.md`](./file-delivery.md)。
 
 ## 安全与错误
 
@@ -248,6 +257,8 @@ JWT claims：
   严格隔离时，应让客户端使用不同的稳定名称。
 - 已签发的短期断言只能等过期，不能被网关召回；因此 TTL 要短，卸载后下游应在下一次
   请求失败时停止使用。
+- 身份断言、data token 和 file token 都是 Bearer credential，不写日志、不回显，也
+  不能互相替代；各自只被对应控制面接受。
 
 ## 曾经否决的方案
 

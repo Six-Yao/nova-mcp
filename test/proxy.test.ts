@@ -89,7 +89,10 @@ function mcpWithUrl(url: string, allowedScopes = ["nju-academic:read"]): Managed
   };
 }
 
-function fakeSessions(scopes = ["nju-academic:read"]): SessionService {
+function fakeSessions(
+  scopes = ["nju-academic:read"],
+  fileToken: string | null = null,
+): SessionService {
   return {
     authorizeManagedMcp: async () => ({
       installation: { ...installation, scopes },
@@ -103,6 +106,8 @@ function fakeSessions(scopes = ["nju-academic:read"]): SessionService {
       keyId: keyRing.assertionKeyId,
     }),
     issueDataToken: async () => ({ token: "data-token", expiresAt: clock.now() }),
+    issueFileToken: async () =>
+      fileToken ? { token: fileToken, expiresAt: clock.now() } : null,
   } as unknown as SessionService;
 }
 
@@ -161,11 +166,60 @@ test("managed proxy strips client credentials and encrypts upstream sessions", a
 
   assert.equal(captured.headers?.get("authorization"), "Bearer assertion-jwt");
   assert.equal(captured.headers?.get("x-nova-data-token"), "data-token");
+  assert.equal(captured.headers?.get("x-nova-file-token"), null);
   assert.equal(captured.headers?.get("x-nova-mcp-slug"), "calendar");
   assert.equal(captured.headers?.get("cookie"), null);
   assert.equal(captured.headers?.get("mcp-session-id"), null);
   assert.ok(captured.session);
   assert.ok(!captured.session.upstreamSessionEnvelope.includes("upstream-session-secret"));
+});
+
+test("managed proxy forwards the file token only when supplied and keeps client credentials stripped", async () => {
+  const captured: Headers[] = [];
+  const store: ManagedMcpProxyStore = {
+    getManagedMcpBySlug: async () => mcpWithUrl("https://upstream.example/mcp"),
+    getManagedSessionByHash: async () => null,
+    putManagedSession: async () => undefined,
+  };
+  const fetchImpl: typeof fetch = async (_input, init) => {
+    captured.push(new Headers(init?.headers));
+    return new Response("{}", {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+  };
+  const proxy = new ManagedMcpProxy({
+    store,
+    sessions: fakeSessions(["nju-academic:read"], "file-token"),
+    keyRing,
+    clock,
+    logger: createSilentLogger(),
+    fetch: fetchImpl,
+  });
+  const response = new FakeResponse();
+  await proxy.handle(
+    fakeRequest("{}", {
+      authorization: "Bearer client-oauth-token",
+      cookie: "CASTGC=must-not-leak",
+      "mcp-session-id": "client-session",
+      "x-nova-file-token": "client-forged-file-token",
+      "content-type": "application/json",
+    }) as unknown as Parameters<ManagedMcpProxy["handle"]>[0],
+    response as unknown as Parameters<ManagedMcpProxy["handle"]>[1],
+    {
+      slug: "calendar",
+      auth: authContext,
+      clientSessionToken: null,
+      requestId: "req-file",
+    },
+  );
+  await waitForFinish(response);
+
+  const headers = captured[0]!;
+  assert.equal(headers.get("x-nova-file-token"), "file-token");
+  assert.equal(headers.get("authorization"), "Bearer assertion-jwt");
+  assert.equal(headers.get("cookie"), null);
+  assert.equal(headers.get("mcp-session-id"), null);
 });
 
 test("managed proxy rejects upstream redirects", async () => {

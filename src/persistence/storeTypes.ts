@@ -1,7 +1,9 @@
 import type {
   Agent,
   AgentSession,
+  BoxConnection,
   DataEnvelope,
+  FileDelivery,
   ManagedMcp,
   ManagedMcpInstallation,
   ManagedMcpSession,
@@ -81,6 +83,25 @@ export interface Store {
     now: Date;
   }): Promise<LoginState | null>;
   deleteExpiredLoginStates(now: Date): Promise<void>;
+
+  getBoxConnection(userId: string): Promise<BoxConnection | null>;
+  saveBoxConnection(input: {
+    userId: string;
+    repoId: string;
+    tokenEnvelope: string;
+    now: Date;
+  }): Promise<BoxConnection>;
+  recordBoxConnectionFailure(input: {
+    userId: string;
+    errorCode: string;
+    now: Date;
+  }): Promise<BoxConnection>;
+  recordBoxConnectionAttemptFailure(input: {
+    userId: string;
+    errorCode: string;
+    now: Date;
+  }): Promise<BoxConnection | null>;
+  deleteBoxConnection(userId: string): Promise<void>;
 
   findOrCreateAgent(input: {
     userId: string;
@@ -255,6 +276,47 @@ export interface Store {
     now: Date;
   }): Promise<void>;
   pruneManagedSessions(now: Date): Promise<void>;
+
+  createFileDelivery(input: {
+    id: string;
+    userId: string;
+    principal: Principal;
+    managedMcpId: string;
+    installationId: string;
+    filename: string;
+    boxPath: string;
+    expiresAt: Date;
+    now: Date;
+  }): Promise<FileDelivery>;
+  getFileDeliveryForUser(
+    userId: string,
+    id: string,
+  ): Promise<FileDelivery | null>;
+  beginFileDeliveryCleanupForUser(input: {
+    userId: string;
+    id: string;
+    leaseOwner: string;
+    leaseMs: number;
+    now: Date;
+  }): Promise<FileDelivery | null>;
+  leaseFileDeliveriesForCleanup(input: {
+    now: Date;
+    leaseOwner: string;
+    leaseMs: number;
+    limit: number;
+  }): Promise<FileDelivery[]>;
+  markFileDeliveryCleanupComplete(input: {
+    id: string;
+    leaseOwner: string;
+    now: Date;
+  }): Promise<boolean>;
+  markFileDeliveryCleanupFailed(input: {
+    id: string;
+    leaseOwner: string;
+    errorCode: string;
+    now: Date;
+    retryAt: Date;
+  }): Promise<boolean>;
 
   getCache<T>(key: string, now: Date): Promise<DataEnvelope<T> | null>;
   setCache<T>(input: {

@@ -6,7 +6,7 @@ import {
 } from "../src/core/api.js";
 import { SessionService } from "../src/auth/api.js";
 import type { Store, UserInstallation } from "../src/persistence/api.js";
-import { installation, user } from "./helpers.js";
+import { boxProvisioner, installation, user } from "./helpers.js";
 
 const clock = { now: () => new Date("2026-01-01T00:00:00Z") };
 const keyRing = createKeyRing(Buffer.alloc(32, 7));
@@ -41,6 +41,12 @@ test("logout revokes NJU, Agent, OAuth and managed MCP state", async () => {
       calls.push(`cache:${userId}`);
     },
   } as unknown as Store;
+  const provisioner = {
+    ...boxProvisioner,
+    remove: async (userId: string) => {
+      calls.push(`box:${userId}`);
+    },
+  };
   const sessions = new SessionService({
     store,
     cas: {
@@ -58,6 +64,7 @@ test("logout revokes NJU, Agent, OAuth and managed MCP state", async () => {
     assertionTtlSeconds: 300,
     dataTokenTtlSeconds: 90,
     agentSessionTtlSeconds: 3600,
+    boxProvisioner: provisioner,
     oauthAdmin: {
       revokeUser: async (userId) => {
         calls.push(`oauth:${userId}`);
@@ -75,6 +82,7 @@ test("logout revokes NJU, Agent, OAuth and managed MCP state", async () => {
     "installation:installation-1",
     "installation:installation-2",
     `cache:${user.id}`,
+    `box:${user.id}`,
     `oauth:${user.id}`,
   ]);
 });
@@ -106,6 +114,7 @@ test("single OAuth client revocation clears its managed MCP state", async () => 
     assertionTtlSeconds: 300,
     dataTokenTtlSeconds: 90,
     agentSessionTtlSeconds: 3600,
+    boxProvisioner,
     oauthAdmin: {
       revokeUser: async () => undefined,
       revokeClient: async (userId, clientId) => {

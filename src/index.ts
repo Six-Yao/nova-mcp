@@ -1,5 +1,6 @@
 import {
   AppError,
+  FILE_DELIVERY_SCOPE,
   createLogger,
   isValidScope,
   loadConfig,
@@ -14,8 +15,12 @@ import {
 } from "./persistence/api.js";
 import {
   AuthenticatedSessionAccess,
+  BoxConnectionService,
+  FileDeliveryCleaner,
+  FileDeliveryService,
   KeepaliveService,
   NjuCasClient,
+  NjuBoxClient,
   SessionService,
 } from "./auth/api.js";
 import { OAuthService } from "./oauth/api.js";
@@ -38,6 +43,14 @@ function buildServices(config: AppConfig, store: Store, logger: Logger) {
     timeoutMs: config.cas.timeoutMs,
     logger,
   });
+  const boxClient = new NjuBoxClient();
+  const boxConnections = new BoxConnectionService({
+    store,
+    keyRing: config.keyRing,
+    clock,
+    logger,
+    box: boxClient,
+  });
   let oauth: OAuthService;
   const sessions = new SessionService({
     store,
@@ -49,6 +62,7 @@ function buildServices(config: AppConfig, store: Store, logger: Logger) {
     assertionTtlSeconds: config.assertionTtlSeconds,
     dataTokenTtlSeconds: config.dataTokenTtlSeconds,
     agentSessionTtlSeconds: config.agentSessionTtlSeconds,
+    boxProvisioner: boxConnections,
     oauthAdmin: {
       revokeUser: (userId) => oauth.revokeUser(userId),
       revokeClient: (userId, clientId) => oauth.revokeClient(userId, clientId),
@@ -75,6 +89,9 @@ function buildServices(config: AppConfig, store: Store, logger: Logger) {
       sessions: sessionAccess,
     }),
   ]);
+  const supportedScopes = [
+    ...new Set([...registry.scopes(), FILE_DELIVERY_SCOPE]),
+  ].sort();
   oauth = new OAuthService({
     store,
     keyRing: config.keyRing,
@@ -85,7 +102,7 @@ function buildServices(config: AppConfig, store: Store, logger: Logger) {
     accessTokenTtlSeconds: config.oauthAccessTokenTtlSeconds,
     refreshTokenTtlSeconds: config.oauthRefreshTokenTtlSeconds,
     codeTtlSeconds: config.oauthCodeTtlSeconds,
-    supportedScopes: registry.scopes(),
+    supportedScopes,
   });
   const data = new DataPlane({
     store,
@@ -96,10 +113,26 @@ function buildServices(config: AppConfig, store: Store, logger: Logger) {
     logger,
     assertionIssuer: config.assertionIssuer,
   });
+  const fileDeliveries = new FileDeliveryService({
+    store,
+    box: boxClient,
+    boxConnections,
+    keyRing: config.keyRing,
+    clock,
+    logger,
+    assertionIssuer: config.assertionIssuer,
+  });
   return {
     sessions,
     oauth,
     data,
+    fileCleanup: new FileDeliveryCleaner({
+      store,
+      box: boxClient,
+      boxConnections,
+      clock,
+      logger,
+    }),
     keepalive: new KeepaliveService({
       store,
       cas,
@@ -124,6 +157,7 @@ function buildServices(config: AppConfig, store: Store, logger: Logger) {
         logger,
       }),
       data,
+      fileDeliveries,
     }),
   };
 }
@@ -268,6 +302,14 @@ async function main(): Promise<void> {
       });
     }, 60_000);
     keepaliveTimer.unref();
+    const fileCleanupTimer = setInterval(() => {
+      void services.fileCleanup.runOnce(20).catch((error) => {
+        logger.error("file delivery cleanup cycle failed", {
+          errorCode: error instanceof AppError ? error.code : "INTERNAL",
+        });
+      });
+    }, 60_000);
+    fileCleanupTimer.unref();
 
     let shuttingDown = false;
     const shutdown = async (signal: string) => {
@@ -275,6 +317,7 @@ async function main(): Promise<void> {
       shuttingDown = true;
       logger.info("nova shutting down", { signal });
       clearInterval(keepaliveTimer);
+      clearInterval(fileCleanupTimer);
       await new Promise<void>((resolve) => services.server.close(() => resolve()));
       await store.close();
     };

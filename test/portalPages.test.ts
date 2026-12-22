@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { NOVA_VERSION } from "../src/core/api.js";
+import { FILE_DELIVERY_SCOPE, NOVA_VERSION } from "../src/core/api.js";
 import type {
   DataResourceDescriptor,
   ManagedMcp,
@@ -14,12 +14,14 @@ import {
   renderDocsApi,
   renderDocsApiResource,
   renderDocsData,
+  renderDocsFileDelivery,
   renderDocsIdentity,
   renderDocsOverview,
   renderDocsQuickStart,
   renderDocsRegistration,
   renderErrorPage,
   renderHome,
+  renderLogin,
 } from "../src/portal/api.js";
 import { installation, user } from "./helpers.js";
 
@@ -170,6 +172,7 @@ test("dashboard owns install and uninstall while hiding identifiers", () => {
     }],
     agents: [agent],
     clients: [clientGrant],
+    boxConnection: "disconnected",
     message: "连接已更新。",
     messageTone: "ok",
   });
@@ -195,6 +198,7 @@ test("dashboard omits empty sections", () => {
     availableMcps: [],
     agents: [],
     clients: [],
+    boxConnection: "disconnected",
   });
 
   assert.doesNotMatch(html, /已安装 MCP<\/h2>/);
@@ -215,10 +219,69 @@ test("dashboard suppresses an OAuth secondary label equal to the device label", 
       clientName: "Codex",
       deviceLabel: "Codex",
     }],
+    boxConnection: "disconnected",
   });
   const text = visibleText(html);
 
   assert.equal(text.match(/Codex/g)?.length, 1);
+});
+
+test("dashboard reports Box connection states without exposing credentials", () => {
+  const fileMcp = {
+    ...mcp,
+    slug: "file-relay",
+    name: "File Relay",
+    allowedScopes: [FILE_DELIVERY_SCOPE],
+  };
+  for (const [state, label] of [
+    ["connected", "已开通"],
+    ["failed", "开通失败"],
+    ["disconnected", "未开通"],
+  ] as const) {
+    const html = renderDashboard({
+      user: { user, njuSessionActive: true },
+      installations: [],
+      availableMcps: [fileMcp],
+      agents: [agent],
+      clients: [],
+      boxConnection: state,
+    });
+    const text = visibleText(html);
+    assert.match(text, new RegExp(label));
+    assert.match(text, /Box 文件交付/);
+    assert.match(text, /Nova 不保存文件正文/);
+    assert.doesNotMatch(text, /repo-secret|account-token|repo-1/);
+  }
+});
+
+test("login and consent explain Box provisioning and file delivery", () => {
+  const login = visibleText(renderLogin("/dashboard", "state-1"));
+  assert.match(login, /本次请求中开通个人 Box 文件交付/);
+  assert.match(login, /Box 开通失败不影响登录/);
+
+  const consentInput = {
+    user: { user, njuSessionActive: true },
+    client,
+    params: {
+      client_id: client.clientId,
+      redirect_uri: client.redirectUris[0]!,
+      response_type: "code",
+      scope: `nju-academic:read ${FILE_DELIVERY_SCOPE}`,
+      code_challenge: "a".repeat(43),
+      code_challenge_method: "S256",
+    },
+  };
+  const fileConsent = visibleText(renderConsent(consentInput));
+  assert.match(fileConsent, /个人 Box 专用资料库/);
+  assert.match(fileConsent, /Nova 不保存文件正文/);
+
+  const dataConsent = visibleText(
+    renderConsent({
+      ...consentInput,
+      params: { ...consentInput.params, scope: "nju-academic:read" },
+    }),
+  );
+  assert.doesNotMatch(dataConsent, /个人 Box 专用资料库/);
 });
 
 test("consent page names the requester without exposing ids or scopes", () => {
@@ -254,6 +317,7 @@ test("docs overview links the task-oriented pages", () => {
 
   assert.match(html, /href="\/docs\/quick-start"/);
   assert.match(html, /href="\/docs\/identity"/);
+  assert.match(html, /href="\/docs\/file-delivery"/);
   assert.match(html, /href="\/docs\/data"/);
   assert.match(html, /href="\/docs\/api"/);
   assert.match(html, /href="\/docs\/registration"/);
@@ -284,6 +348,25 @@ test("identity docs describe principals, scopes and assertions", () => {
   assert.match(html, /allowed_scopes/);
   assert.match(html, /EdDSA/);
   assert.match(html, /X-Nova-Data-Token/);
+});
+
+test("file delivery docs cover token, endpoints, upload fields and cleanup", () => {
+  const html = renderDocsFileDelivery({
+    baseUrl: "https://nova.example",
+    resources,
+  });
+
+  assert.match(html, /X-Nova-File-Token/);
+  assert.match(html, /nova-file:deliver/);
+  assert.match(html, /\/nova\/v1\/file-deliveries/);
+  assert.match(html, /255 字节/);
+  assert.match(html, /parent_dir/);
+  assert.match(html, /upload\.fields/);
+  assert.doesNotMatch(html, /\/complete/);
+  assert.match(html, /重试租约/);
+  assert.match(html, /415/);
+  assert.match(html, /413/);
+  assert.doesNotMatch(html, /repo-secret|account-token|nova_box_/);
 });
 
 test("data docs link to the API reference and keep error semantics", () => {

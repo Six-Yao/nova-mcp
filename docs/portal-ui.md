@@ -1,5 +1,5 @@
 ---
-date: 2026-12-05
+date: 2026-12-22
 status: current
 code:
   - src/portal/api.ts
@@ -34,11 +34,12 @@ Nova 保留自己的品牌标记和配色，不复制第三方站点的品牌或
 | 页面 | 职责 |
 | --- | --- |
 | `/` | Hero、可用 MCP 概览、开发者入口和应用详情分流；不提交安装动作 |
-| `/dashboard` | 账户状态、已安装 MCP、可安装 MCP、OAuth 授权和退出登录 |
+| `/dashboard` | 账户状态、Box 连接状态、已安装 MCP、可安装 MCP、OAuth 授权和退出登录 |
 | `/apps/<slug>` | 应用详情和当前连接情况；只读，不提供安装或卸载表单 |
 | `/docs` | 接入文档概览和阅读入口 |
 | `/docs/quick-start` | 客户端连接、OAuth 授权和首次安装 |
 | `/docs/identity` | principal、授权范围和身份断言 |
+| `/docs/file-delivery` | 文件交付端点、file token、上传下载流程和错误语义 |
 | `/docs/data` | 数据面端点、资源发现和错误语义 |
 | `/docs/api` | API 概览：按资源列出全部接口入口 |
 | `/docs/api/<namespace>/<resource>` | 单个资源的请求、参数、schema 和响应信封 |
@@ -76,7 +77,8 @@ Nova 保留自己的品牌标记和配色，不复制第三方站点的品牌或
 ### 控制台
 
 - 控制台分主区域和侧栏。主区域优先展示已安装 MCP 和可安装 MCP，侧栏展示账户状态、
-  OAuth 授权和次要身份信息。
+  Box 连接状态、OAuth 授权和次要身份信息。Box 状态只区分已开通、未开通和开通失败，
+  不展示库级 token、账号级 token、资料库 id、文件列表或文件正文。
 - 安装动作使用 `POST /dashboard/install`，表单提交 MCP slug 和所选 principal。
 - 卸载动作使用 `POST /dashboard/uninstall`，表单提交 MCP slug 和隐藏的 principal 标识。
 - OAuth 单客户端撤销继续使用 `POST /oauth/clients/revoke`。
@@ -95,11 +97,26 @@ Nova 保留自己的品牌标记和配色，不复制第三方站点的品牌或
 scope。应用 slug 只作为 `/apps/<slug>` 的路由标识出现；表单需要的身份标识只放在
 隐藏字段中。
 
+### 登录与授权
+
+- `/login` 说明本次提交的凭据会先完成南京大学统一身份认证，再在本次请求中尝试开通
+  个人 Box 文件交付；密码和 Box 临时账号凭证只在请求内存中使用，Box 开通失败不影响
+  Nova 登录。
+- 控制台和登录后的状态区展示 Box 开通结果，失败提示只说明下次登录会重试，不展示
+  Box 上游错误。
+- `/oauth/authorize` 在请求 scope 包含 `nova-file:deliver` 时说明该客户端可以把文件
+  写入用户 Box 专用资料库并生成单文件下载链接，Nova 不保存文件正文；授权动作仍按
+  整组 scope 确认，不增加逐项 checkbox。
+- 控制台的已安装和可安装 MCP 条目在 MCP 的 `allowed_scopes` 包含文件交付能力时展示
+  同样的能力说明，不展示具体 scope 标识。
+
 ### 文档
 
 - 文档页使用固定左侧目录、中间正文和桌面端右侧本页目录。数据面只解释请求、鉴权和
   错误语义；API 是独立的一级文档分区，每个 resource 在左侧目录和正文中各占一页。
   资源页同时展示 `schemaFields` 字段定义和脱敏的 `dataExample`，不只引用 schema 名称。
+- 文件交付页解释 `X-Nova-File-Token`、控制面端点、上传字段、下载流程、清理重试
+  和错误码；不展示 Box 库级 token、账号级 token 或真实下载链接。
 - 当前页在侧栏和顶栏中都有明确状态，页面包含面包屑和上一页/下一页。
 - 代码块、提示框和表格使用统一组件；相同说明不在多个页面重复。
 - 移动端把左侧目录折叠为可展开导航，正文保持单列。
@@ -139,7 +156,8 @@ scope。应用 slug 只作为 `/apps/<slug>` 的路由标识出现；表单需�
 ## 安全与隐私
 
 - 所有动态文本继续经过 HTML 转义，表单动作继续检查同源。
-- 页面不输出密码、CASTGC、门户 Cookie、OAuth token、数据 token、master key 或数据库信息。
+- 页面不输出密码、CASTGC、门户 Cookie、OAuth token、数据 token、file token、Box
+  库级/账号级 token、下载链接、master key 或数据库信息。
 - 内部标识只允许存在于必要的隐藏表单值中，不能进入可见文本、标题、提示或无 JavaScript
   的调试区域。
 - 安装、卸载和撤销仍按当前登录用户执行；页面上的 principal 选项不能越过服务端授权检查。
@@ -151,6 +169,7 @@ scope。应用 slug 只作为 `/apps/<slug>` 的路由标识出现；表单需�
 - 不引入 Docusaurus、React、前端路由或客户端状态管理。
 - 不实现全局文档搜索、版本切换和文档主题切换。
 - 不提供按 scope 逐项勾选的安装界面。
+- 不提供 Box 文件浏览、文件管理或 token 查看界面。
 - 不增加管理员控制台或用户管理界面。
 - 不改变 OAuth、MCP 工具、数据面或安装授权的协议语义。
 - 不为了兼容旧页面结构保留两套安装入口。

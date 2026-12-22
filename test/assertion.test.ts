@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   AppError,
+  FILE_DELIVERY_SCOPE,
+  FILE_TOKEN_AUDIENCE,
   createKeyRing,
   createSilentLogger,
   verifyJwt,
@@ -9,7 +11,7 @@ import {
 } from "../src/core/api.js";
 import { SessionService } from "../src/auth/api.js";
 import type { Store } from "../src/persistence/api.js";
-import { authContext, installation, njuSession } from "./helpers.js";
+import { authContext, boxProvisioner, installation, njuSession } from "./helpers.js";
 
 const clock = { now: () => new Date("2026-01-01T00:00:00Z") };
 const keyRing = createKeyRing(Buffer.alloc(32, 4));
@@ -58,6 +60,7 @@ function service(overrides: {
     assertionTtlSeconds: 300,
     dataTokenTtlSeconds: 90,
     agentSessionTtlSeconds: 3600,
+    boxProvisioner,
   });
 }
 
@@ -122,6 +125,64 @@ test("data token is audience-bound to nova-data", async () => {
   assert.equal(claims.managed_mcp_id, mcp.id);
   assert.equal(claims.principal_kind, "oauth_client");
   assert.equal(claims.scope, "nju-academic:read");
+});
+
+test("file token is issued only for installations with the file delivery scope", async () => {
+  const fileMcp = { ...mcp, allowedScopes: [FILE_DELIVERY_SCOPE] };
+  const fileInstallation = {
+    ...installation,
+    scopes: [FILE_DELIVERY_SCOPE],
+  };
+  const fileContext = {
+    ...authContext,
+    scopes: [FILE_DELIVERY_SCOPE],
+  };
+
+  assert.equal(
+    await service().issueFileToken(authContext, mcp),
+    null,
+  );
+
+  const issued = await service({
+    mcp: fileMcp,
+    installation: fileInstallation,
+  }).issueFileToken(fileContext, fileMcp);
+  assert.ok(issued);
+  const claims = verifyJwt(issued.token, {
+    publicKey: keyRing.assertionPublicKey,
+    expectedKeyId: keyRing.assertionKeyId,
+    audience: FILE_TOKEN_AUDIENCE,
+    issuer: "https://nova.example",
+    nowSeconds: Math.floor(clock.now().getTime() / 1000),
+  });
+  assert.equal(claims.sub, authContext.user.id);
+  assert.equal(claims.nju_sub, authContext.user.njuSub);
+  assert.equal(claims.principal_kind, authContext.principal.kind);
+  assert.equal(claims.principal_id, authContext.principal.id);
+  assert.equal(claims.managed_mcp_id, fileMcp.id);
+  assert.equal(claims.installation_id, fileInstallation.id);
+  assert.equal(claims.scope, FILE_DELIVERY_SCOPE);
+  assert.equal((claims.exp ?? 0) - (claims.iat ?? 0), 300);
+  assert.equal(
+    issued.expiresAt.getTime(),
+    ((claims.exp ?? 0) as number) * 1000,
+  );
+});
+
+test("file token cannot expand an MCP's allowed scopes", async () => {
+  const fileInstallation = {
+    ...installation,
+    scopes: [FILE_DELIVERY_SCOPE],
+  };
+  await assert.rejects(
+    () =>
+      service({ installation: fileInstallation }).issueFileToken(
+        { ...authContext, scopes: [FILE_DELIVERY_SCOPE] },
+        mcp,
+      ),
+    (error: unknown) =>
+      error instanceof AppError && error.code === "ACCESS_DENIED",
+  );
 });
 
 test("assertion rejects a non-finite ttl", async () => {

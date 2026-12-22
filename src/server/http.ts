@@ -10,6 +10,7 @@ import {
   isSameOriginRequest,
   parseCookies,
   publicJwk,
+  readBody,
   readForm,
   readJson,
   redirect,
@@ -25,7 +26,7 @@ import {
   type Clock,
   type Logger,
 } from "../core/api.js";
-import type { SessionService } from "../auth/api.js";
+import type { FileDeliveryService, SessionService } from "../auth/api.js";
 import {
   isValidClientId,
   type AuthorizeRequest,
@@ -39,6 +40,7 @@ import {
   renderDocsApi,
   renderDocsApiResource,
   renderDocsData,
+  renderDocsFileDelivery,
   renderDocsIdentity,
   renderDocsOverview,
   renderDocsQuickStart,
@@ -53,6 +55,7 @@ import type { DataPlane } from "../data/api.js";
 
 const PORTAL_COOKIE = "nova_portal";
 const LOGIN_STATE_COOKIE = "nova_login_state";
+const MAX_FILE_DELIVERY_BODY_BYTES = 16 * 1024;
 
 export interface ServerOptions {
   config: AppConfig;
@@ -64,6 +67,7 @@ export interface ServerOptions {
   tools: McpTools;
   proxy: ManagedMcpProxy;
   data: DataPlane;
+  fileDeliveries: FileDeliveryService;
 }
 
 interface RequestState {
@@ -109,6 +113,88 @@ function parsePrincipal(value: string | null): { kind: "agent" | "oauth_client";
     throw new AppError("INVALID_INPUT", "principal 格式不正确。");
   }
   return { kind, id };
+}
+
+function requireFileToken(request: IncomingMessage): string {
+  const token = bearerToken(request);
+  if (!token) throw new AppError("AUTH_REQUIRED", "缺少 file token。");
+  return token;
+}
+
+function rejectUnexpectedBody(request: IncomingMessage): void {
+  if (headerValue(request, "transfer-encoding") !== null) {
+    throw new AppError("UNSUPPORTED_MEDIA_TYPE", "该端点不接受请求体。");
+  }
+  const raw = headerValue(request, "content-length");
+  if (raw === null) return;
+  const length = Number(raw);
+  if (!Number.isFinite(length) || length < 0) {
+    throw new AppError("INVALID_INPUT", "Content-Length 格式不正确。");
+  }
+  if (length > 0) {
+    throw new AppError("UNSUPPORTED_MEDIA_TYPE", "该端点不接受请求体。");
+  }
+}
+
+async function readFileDeliveryMetadata(
+  request: IncomingMessage,
+): Promise<Record<string, unknown>> {
+  const rawContentType = headerValue(request, "content-type");
+  const mediaType =
+    rawContentType?.split(";", 1)[0]?.trim().toLowerCase() ?? "";
+  if (mediaType !== "" && mediaType !== "application/json") {
+    throw new AppError(
+      "UNSUPPORTED_MEDIA_TYPE",
+      "文件控制面只接受 JSON 元数据。",
+    );
+  }
+  const rawLength = headerValue(request, "content-length");
+  if (rawLength !== null) {
+    const length = Number(rawLength);
+    if (!Number.isFinite(length) || length < 0) {
+      throw new AppError("INVALID_INPUT", "Content-Length 格式不正确。");
+    }
+    if (length > MAX_FILE_DELIVERY_BODY_BYTES) {
+      throw new AppError("PAYLOAD_TOO_LARGE", "请求体过大。");
+    }
+  }
+  const text = (
+    await readBody(request, MAX_FILE_DELIVERY_BODY_BYTES)
+  ).toString("utf8");
+  if (text.trim().length === 0) {
+    if (mediaType === "application/json") return {};
+    throw new AppError(
+      "UNSUPPORTED_MEDIA_TYPE",
+      "文件控制面只接受 JSON 元数据。",
+    );
+  }
+  if (mediaType === "") {
+    throw new AppError(
+      "UNSUPPORTED_MEDIA_TYPE",
+      "文件控制面只接受 JSON 元数据。",
+    );
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    throw new AppError("INVALID_INPUT", "JSON 格式不正确。");
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new AppError("INVALID_INPUT", "请求体必须是 JSON 对象。");
+  }
+  return parsed as Record<string, unknown>;
+}
+
+function assertMetadataKeys(
+  body: Record<string, unknown>,
+  allowed: readonly string[],
+): void {
+  for (const key of Object.keys(body)) {
+    if (!allowed.includes(key)) {
+      throw new AppError("INVALID_INPUT", "请求包含未声明字段。");
+    }
+  }
 }
 
 function oauthError(error: unknown): { status: number; body: Record<string, string> } {
@@ -291,13 +377,15 @@ async function route(
           ? renderDocsQuickStart(docsInput)
           : url.pathname === "/docs/identity"
             ? renderDocsIdentity(docsInput)
-            : url.pathname === "/docs/data"
-              ? renderDocsData(docsInput)
-              : url.pathname === "/docs/api"
-                ? renderDocsApi(docsInput)
-                : url.pathname === "/docs/registration"
-                  ? renderDocsRegistration(docsInput)
-                  : null);
+            : url.pathname === "/docs/file-delivery"
+              ? renderDocsFileDelivery(docsInput)
+              : url.pathname === "/docs/data"
+                ? renderDocsData(docsInput)
+                : url.pathname === "/docs/api"
+                  ? renderDocsApi(docsInput)
+                  : url.pathname === "/docs/registration"
+                    ? renderDocsRegistration(docsInput)
+                    : null);
     if (!page) throw new AppError("NOT_FOUND", "文档页面不存在。");
     sendHtml(response, 200, page);
     return;
@@ -541,6 +629,60 @@ async function route(
     return;
   }
 
+  if (url.pathname === "/nova/v1/file-deliveries") {
+    const token = requireFileToken(request);
+    if (method !== "POST") {
+      throw new AppError("METHOD_NOT_ALLOWED", "不支持该方法。");
+    }
+    const body = await readFileDeliveryMetadata(request);
+    assertMetadataKeys(body, ["filename"]);
+    const result = await options.fileDeliveries.create({
+      token,
+      filename: body.filename,
+      requestId: state.requestId,
+    });
+    sendJson(response, 201, result, {
+      "Cache-Control": "private, no-store",
+    });
+    return;
+  }
+  const fileDeliveryMatch =
+    /^\/nova\/v1\/file-deliveries\/([^/]+)(?:\/(download))?$/.exec(
+      url.pathname,
+    );
+  if (fileDeliveryMatch?.[1]) {
+    const token = requireFileToken(request);
+    const deliveryId = decodePathSegment(fileDeliveryMatch[1]);
+    const action = fileDeliveryMatch[2] ?? null;
+    if (action === "download") {
+      if (method !== "POST") {
+        throw new AppError("METHOD_NOT_ALLOWED", "不支持该方法。");
+      }
+      rejectUnexpectedBody(request);
+      const result = await options.fileDeliveries.download({
+        token,
+        deliveryId,
+        requestId: state.requestId,
+      });
+      sendJson(response, 200, result, {
+        "Cache-Control": "private, no-store",
+      });
+      return;
+    }
+    if (method !== "DELETE") {
+      throw new AppError("METHOD_NOT_ALLOWED", "不支持该方法。");
+    }
+    rejectUnexpectedBody(request);
+    await options.fileDeliveries.remove({
+      token,
+      deliveryId,
+      requestId: state.requestId,
+    });
+    response.writeHead(204, { "Cache-Control": "private, no-store" });
+    response.end();
+    return;
+  }
+
   throw new AppError("NOT_FOUND", "页面不存在。");
 }
 
@@ -569,12 +711,14 @@ async function sendDashboard(
   status: number,
   result: DashboardResult = {},
 ): Promise<void> {
-  const [installations, availableMcps, agents, clients] = await Promise.all([
-    options.sessions.listInstallations(user.user.id),
-    options.sessions.listAvailableManagedMcpsForUser(user.user.id),
-    options.sessions.listAgents(user.user.id),
-    options.oauth.listClientGrantsForUser(user.user.id),
-  ]);
+  const [installations, availableMcps, agents, clients, boxConnection] =
+    await Promise.all([
+      options.sessions.listInstallations(user.user.id),
+      options.sessions.listAvailableManagedMcpsForUser(user.user.id),
+      options.sessions.listAgents(user.user.id),
+      options.oauth.listClientGrantsForUser(user.user.id),
+      options.sessions.boxConnectionState(user.user.id),
+    ]);
   sendHtml(
     response,
     status,
@@ -584,6 +728,7 @@ async function sendDashboard(
       availableMcps,
       agents,
       clients,
+      boxConnection,
       ...result,
     }),
   );
@@ -1265,7 +1410,9 @@ function handleRouteError(
     return;
   }
   const isApiPath =
-    url.pathname.startsWith("/mcp") || url.pathname.startsWith("/nju/");
+    url.pathname.startsWith("/mcp") ||
+    url.pathname.startsWith("/nju/") ||
+    url.pathname.startsWith("/nova/");
   if (
     !isApiPath &&
     wantsHtml(request) &&

@@ -1,5 +1,7 @@
 import {
   AppError,
+  FILE_DELIVERY_SCOPE,
+  FILE_TOKEN_AUDIENCE,
   decryptSecret,
   encryptSecret,
   hmacToken,
@@ -10,6 +12,7 @@ import {
   signJwt,
   type Agent,
   type AuthContext,
+  type BoxConnectionState,
   type Clock,
   type IdentityAssertion,
   type KeyRing,
@@ -25,6 +28,9 @@ import {
 } from "../core/api.js";
 import type { Store } from "../persistence/api.js";
 import type { CasClient, CasLoginResult } from "./cas.js";
+import type { BoxConnectionProvisioner } from "./boxConnection.js";
+
+const FILE_TOKEN_TTL_SECONDS = 300;
 
 export interface BrowserLoginResult {
   user: User;
@@ -41,6 +47,7 @@ export interface SessionServiceOptions {
   assertionTtlSeconds: number;
   dataTokenTtlSeconds: number;
   agentSessionTtlSeconds: number;
+  boxProvisioner: BoxConnectionProvisioner;
   oauthAdmin?: OAuthGrantAdmin;
 }
 
@@ -67,7 +74,9 @@ export class SessionService implements SessionLookup {
     const result = await this.options.cas.login(username, password);
     const now = this.options.clock.now();
     const user = await this.findOrCreateUser(result, now);
-    return { user, session: await this.activateSession(user, result, now) };
+    const session = await this.activateSession(user, result, now);
+    await this.provisionBoxConnection(user.id, username, password);
+    return { user, session };
   }
 
   async beginBrowserLogin(
@@ -167,10 +176,12 @@ export class SessionService implements SessionLookup {
       await this.store.expireNjuSession(session.id, now);
       throw new AppError("AUTH_REQUIRED", "Agent 会话绑定失败。");
     }
-    return this.context(user, session, {
+    const context = this.context(user, session, {
       kind: "agent",
       id: agent.id,
     }, agent, transport.id, []);
+    await this.provisionBoxConnection(user.id, username, password);
+    return context;
   }
 
   async authenticateAgentSession(rawToken: string): Promise<AuthContext> {
@@ -340,6 +351,46 @@ export class SessionService implements SessionLookup {
     };
   }
 
+  async issueFileToken(
+    context: AuthContext,
+    managedMcp: ManagedMcp,
+  ): Promise<{ token: string; expiresAt: Date } | null> {
+    const { installation } = await this.authorizeManagedMcp(context, managedMcp);
+    this.validateScopes(installation.scopes);
+    if (!isScopeSubset(installation.scopes, managedMcp.allowedScopes)) {
+      throw new AppError("ACCESS_DENIED", "安装 scope 超出该 MCP 的允许范围。");
+    }
+    if (!installation.scopes.includes(FILE_DELIVERY_SCOPE)) return null;
+
+    const now = this.options.clock.now();
+    const iat = Math.floor(now.getTime() / 1000);
+    const exp = iat + FILE_TOKEN_TTL_SECONDS;
+    return {
+      token: signJwt(
+        {
+          iss: this.options.assertionIssuer,
+          sub: context.user.id,
+          aud: FILE_TOKEN_AUDIENCE,
+          iat,
+          exp,
+          jti: randomId(),
+          scope: FILE_DELIVERY_SCOPE,
+          nju_sub: context.user.njuSub,
+          principal_kind: context.principal.kind,
+          principal_id: context.principal.id,
+          managed_mcp_id: managedMcp.id,
+          installation_id: installation.id,
+        },
+        this.options.keyRing,
+      ),
+      expiresAt: new Date(exp * 1000),
+    };
+  }
+
+  async boxConnectionState(userId: string): Promise<BoxConnectionState> {
+    return this.options.boxProvisioner.state(userId);
+  }
+
   async authorizeManagedMcp(
     context: AuthContext,
     managedMcp: ManagedMcp,
@@ -389,6 +440,7 @@ export class SessionService implements SessionLookup {
       await this.store.revokeInstallation(installation.id, now);
     }
     await this.store.deleteCacheForUser(userId);
+    await this.options.boxProvisioner.remove(userId);
     await this.options.oauthAdmin?.revokeUser(userId);
   }
 
@@ -535,6 +587,21 @@ export class SessionService implements SessionLookup {
       if (!isValidScope(scope)) {
         throw new AppError("INVALID_INPUT", "scope 格式不正确。");
       }
+    }
+  }
+
+  private async provisionBoxConnection(
+    userId: string,
+    username: string,
+    password: string,
+  ): Promise<void> {
+    try {
+      await this.options.boxProvisioner.provision(userId, username, password);
+    } catch {
+      this.options.logger.warn("box provisioning failed", {
+        userId,
+        errorCode: "BOX_INTERNAL",
+      });
     }
   }
 

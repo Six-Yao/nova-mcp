@@ -1,10 +1,11 @@
 import type {
   Agent,
+  BoxConnectionState,
   ManagedMcp,
   ManagedMcpInstallation,
   OAuthClientGrantView,
 } from "../../core/api.js";
-import { escapeHtml } from "../../core/api.js";
+import { escapeHtml, FILE_DELIVERY_SCOPE } from "../../core/api.js";
 import {
   buildPrincipals,
   findPrincipal,
@@ -30,6 +31,7 @@ export interface DashboardInput {
   availableMcps: ManagedMcp[];
   agents: Agent[];
   clients: OAuthClientGrantView[];
+  boxConnection: BoxConnectionState;
   message?: string;
   messageTone?: NoticeTone;
 }
@@ -46,6 +48,37 @@ function optionLabel(principal: PrincipalOption): string {
   return principal.secondary
     ? `${principal.primary} · ${principal.secondary}`
     : principal.primary;
+}
+
+function boxConnectionView(state: BoxConnectionState): {
+  label: string;
+  description: string;
+  tone: string;
+} {
+  if (state === "connected") {
+    return {
+      label: "已开通",
+      description: "个人 Box 专用资料库已就绪，可通过已授权的 MCP 交付文件。",
+      tone: "ok",
+    };
+  }
+  if (state === "failed") {
+    return {
+      label: "开通失败",
+      description: "本次登录未能开通 Box；重新登录 Nova 会自动重试。",
+      tone: "bad",
+    };
+  }
+  return {
+    label: "未开通",
+    description: "下次登录 Nova 时会自动开通个人 Box 专用资料库。",
+    tone: "",
+  };
+}
+
+function fileDeliveryNote(mcp: ManagedMcp): string {
+  if (!mcp.allowedScopes.includes(FILE_DELIVERY_SCOPE)) return "";
+  return `<p class="muted small">可将文件写入你的 Box 专用资料库，并让本地 Agent 通过单文件链接下载；Nova 不保存文件正文。</p>`;
 }
 
 function installForm(
@@ -66,6 +99,7 @@ function installForm(
 }
 
 export function renderDashboard(input: DashboardInput): string {
+  const boxConnection = boxConnectionView(input.boxConnection);
   const principals = buildPrincipals(input.agents, input.clients);
   const installedKeys = new Set(
     input.installations.map(({ installation, managedMcp }) =>
@@ -92,7 +126,7 @@ export function renderDashboard(input: DashboardInput): string {
         ? principalName(principal)
         : escapeHtml("已失效的身份");
       return `<div class="install-row">
-  <div><h3><a href="/apps/${encodeURIComponent(managedMcp.slug)}">${escapeHtml(managedMcp.name)}</a></h3><p>${name}</p></div>
+  <div><h3><a href="/apps/${encodeURIComponent(managedMcp.slug)}">${escapeHtml(managedMcp.name)}</a></h3><p>${name}</p>${fileDeliveryNote(managedMcp)}</div>
   ${action}
 </div>`;
     })
@@ -107,7 +141,7 @@ export function renderDashboard(input: DashboardInput): string {
       );
       if (choices.length === 0) return "";
       return `<div class="install-row">
-  <div><h3>${escapeHtml(mcp.name)}</h3><p>${escapeHtml(mcp.description || "未提供说明。")}</p></div>
+  <div><h3>${escapeHtml(mcp.name)}</h3><p>${escapeHtml(mcp.description || "未提供说明。")}</p>${fileDeliveryNote(mcp)}</div>
   ${installForm(mcp, choices, index)}
 </div>`;
     })
@@ -144,6 +178,7 @@ export function renderDashboard(input: DashboardInput): string {
   const sideSections = [
     `<section class="panel account-block" id="account">
   <div class="spread"><div><h2>账户状态</h2><p class="muted">${escapeHtml(input.user.user.njuSub)}</p></div>${statusTag(input.user.njuSessionActive, "南大会话有效", "南大会话已失效")}</div>
+  <div class="spread" style="margin-top:16px"><div><p><strong>Box 文件交付</strong></p><p class="muted">${escapeHtml(boxConnection.description)}</p></div><span class="tag ${boxConnection.tone}">${escapeHtml(boxConnection.label)}</span></div>
   <form method="post" action="/logout" style="margin-top:18px"><button class="quiet" type="submit">退出登录</button></form>
 </section>`,
     clients
