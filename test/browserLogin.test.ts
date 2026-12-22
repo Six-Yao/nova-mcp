@@ -28,7 +28,7 @@ import {
   type McpToolResult,
 } from "../src/mcp/api.js";
 import type { Store } from "../src/persistence/api.js";
-import { authContext, njuSession, user } from "./helpers.js";
+import { authContext, boxProvisioner, njuSession, user } from "./helpers.js";
 
 const now = new Date("2026-01-01T00:00:00Z");
 const keyRing = createKeyRing(Buffer.alloc(32, 10));
@@ -189,6 +189,7 @@ function sessionServiceFixture() {
     assertionTtlSeconds: 300,
     dataTokenTtlSeconds: 90,
     agentSessionTtlSeconds: 3_600,
+    boxProvisioner,
   });
   return { sessions, state, mcp };
 }

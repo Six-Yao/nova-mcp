@@ -37,6 +37,7 @@ interface UpstreamSession {
   url: URL;
   assertion: string;
   dataToken: string;
+  fileToken: string | null;
   sessionId: string | null;
 }
 
@@ -112,11 +113,16 @@ export class HttpManagedMcpToolInvoker implements ManagedMcpToolInvoker {
       this.options.auth,
       mcp,
     );
+    const fileToken = await this.options.sessions.issueFileToken(
+      this.options.auth,
+      mcp,
+    );
     const session: UpstreamSession = {
       mcp,
       url: new URL(mcp.upstreamUrl),
       assertion: assertion.assertion,
       dataToken: dataToken.token,
+      fileToken: fileToken?.token ?? null,
       sessionId: null,
     };
     try {
@@ -232,6 +238,7 @@ export class HttpManagedMcpToolInvoker implements ManagedMcpToolInvoker {
       "x-nova-mcp-slug": session.mcp.slug,
       "x-nova-data-token": session.dataToken,
     });
+    if (session.fileToken) headers.set("x-nova-file-token", session.fileToken);
     if (session.sessionId) headers.set("mcp-session-id", session.sessionId);
     return headers;
   }

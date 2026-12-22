@@ -10,7 +10,7 @@ import {
 } from "../src/core/api.js";
 import { PortalCookieCodec } from "../src/portal/api.js";
 import { createHttpServer } from "../src/server/api.js";
-import type { SessionService } from "../src/auth/api.js";
+import type { FileDeliveryService, SessionService } from "../src/auth/api.js";
 import type { OAuthService } from "../src/oauth/api.js";
 import type { DataPlane } from "../src/data/api.js";
 import type { McpTools, ManagedMcpProxy } from "../src/mcp/api.js";
@@ -48,6 +48,7 @@ function serverUnderTest(overrides: {
   oauth?: Partial<OAuthService>;
   data?: Partial<DataPlane>;
   proxy?: Partial<ManagedMcpProxy>;
+  fileDeliveries?: Partial<FileDeliveryService>;
 } = {}) {
   const cfg = config();
   const sessions = {
@@ -64,6 +65,7 @@ function serverUnderTest(overrides: {
     listInstallations: async () => [],
     listAvailableManagedMcpsForUser: async () => [],
     listAgents: async () => [],
+    boxConnectionState: async () => "disconnected",
     ...overrides.sessions,
   } as unknown as SessionService;
   const oauth = {
@@ -94,6 +96,16 @@ function serverUnderTest(overrides: {
     list: () => [],
     call: async () => ({ content: [{ type: "text", text: "{}" }] }),
   } as unknown as McpTools;
+  const fileDeliveries = {
+    create: async () => {
+      throw new Error("unused");
+    },
+    download: async () => {
+      throw new Error("unused");
+    },
+    remove: async () => undefined,
+    ...overrides.fileDeliveries,
+  } as unknown as FileDeliveryService;
   return createHttpServer({
     config: cfg,
     logger: createSilentLogger(),
@@ -104,6 +116,7 @@ function serverUnderTest(overrides: {
     tools,
     proxy,
     data,
+    fileDeliveries,
   });
 }
 
@@ -279,6 +292,176 @@ test("managed MCP and data endpoints require credentials", async () => {
   );
   const data = await request(serverUnderTest(), "GET", "/nju/v1/resources");
   assert.equal(data.statusCode, 401);
+});
+
+test("file delivery endpoints require bearer and return JSON errors", async () => {
+  const createInputs: Parameters<FileDeliveryService["create"]>[0][] = [];
+  const server = serverUnderTest({
+    fileDeliveries: {
+      create: async (input) => {
+        createInputs.push(input);
+        return {
+          deliveryId: "fd_123456789012345678901234",
+          filename: "report.pdf",
+          upload: {
+            url: "https://box.nju.edu.cn/seafhttp/upload-api/token",
+            method: "POST",
+            formField: "file",
+            fields: {
+              parent_dir: "/nova-deliveries/fd_123456789012345678901234/",
+            },
+            expiresAt: "2026-01-01T02:00:00.000Z",
+          },
+        };
+      },
+      download: async () => ({
+        deliveryId: "fd_123456789012345678901234",
+        filename: "report.pdf",
+        download: {
+          url: "https://box.nju.edu.cn/seafhttp/files/token/report.pdf",
+          method: "GET",
+          expiresAt: "2026-01-01T02:00:00.000Z",
+          singleUse: true,
+        },
+      }),
+    },
+  });
+
+  const unauthorized = await request(
+    server,
+    "POST",
+    "/nova/v1/file-deliveries",
+    {
+      accept: "text/html",
+      cookie: "nova_portal=portal-cookie",
+      "mcp-session-id": "agent-session",
+      "x-nova-file-token": "forged",
+      "content-type": "application/json",
+    },
+    JSON.stringify({ filename: "report.pdf" }),
+  );
+  assert.equal(unauthorized.statusCode, 401);
+  assert.match(String(unauthorized.headers["content-type"]), /^application\/json/);
+  assert.equal(
+    unauthorized.json<{ error: { code: string } }>().error.code,
+    "AUTH_REQUIRED",
+  );
+  assert.equal(createInputs.length, 0);
+
+  const created = await request(
+    server,
+    "POST",
+    "/nova/v1/file-deliveries",
+    {
+      authorization: "Bearer file-token",
+      "content-type": "application/json",
+    },
+    JSON.stringify({ filename: "report.pdf" }),
+  );
+  assert.equal(created.statusCode, 201);
+  assert.equal(created.headers["cache-control"], "private, no-store");
+  assert.equal(createInputs.length, 1);
+  assert.deepEqual(createInputs[0]?.filename, "report.pdf");
+  assert.equal(createInputs[0]?.token, "file-token");
+
+  const deliveryId = "fd_123456789012345678901234";
+  const downloaded = await request(
+    server,
+    "POST",
+    `/nova/v1/file-deliveries/${deliveryId}/download`,
+    { authorization: "Bearer file-token" },
+  );
+  assert.equal(downloaded.statusCode, 200);
+
+  const deleted = await request(
+    server,
+    "DELETE",
+    `/nova/v1/file-deliveries/${deliveryId}`,
+    { authorization: "Bearer file-token" },
+  );
+  assert.equal(deleted.statusCode, 204);
+  assert.equal(deleted.body(), "");
+});
+
+test("file delivery metadata rejects non-JSON, malformed and oversized requests", async () => {
+  let createCalls = 0;
+  const server = serverUnderTest({
+    fileDeliveries: {
+      create: async (input) => {
+        createCalls += 1;
+        if (typeof input.filename !== "string") {
+          throw new AppError("INVALID_INPUT", "filename 必须是字符串。");
+        }
+        throw new AppError("INTERNAL", "unused");
+      },
+    },
+  });
+  const auth = { authorization: "Bearer file-token" };
+
+  for (const contentType of [
+    "multipart/form-data; boundary=test",
+    "application/octet-stream",
+    "text/plain",
+  ]) {
+    const response = await request(
+      server,
+      "POST",
+      "/nova/v1/file-deliveries",
+      { ...auth, "content-type": contentType },
+      "{}",
+    );
+    assert.equal(response.statusCode, 415);
+  }
+
+  const missingType = await request(
+    server,
+    "POST",
+    "/nova/v1/file-deliveries",
+    auth,
+    "{}",
+  );
+  assert.equal(missingType.statusCode, 415);
+
+  for (const body of ["{", "[]", "null", '{"filename":1,"extra":true}']) {
+    const response = await request(
+      server,
+      "POST",
+      "/nova/v1/file-deliveries",
+      { ...auth, "content-type": "application/json" },
+      body,
+    );
+    assert.equal(response.statusCode, 400);
+    assert.equal(
+      response.json<{ error: { code: string } }>().error.code,
+      "INVALID_INPUT",
+    );
+  }
+
+  const emptyJson = await request(
+    server,
+    "POST",
+    "/nova/v1/file-deliveries",
+    { ...auth, "content-type": "application/json" },
+  );
+  assert.equal(emptyJson.statusCode, 400);
+
+  const oversized = await request(
+    server,
+    "POST",
+    "/nova/v1/file-deliveries",
+    {
+      ...auth,
+      "content-type": "application/json",
+      "content-length": String(16 * 1024 + 1),
+    },
+    "{}",
+  );
+  assert.equal(oversized.statusCode, 413);
+  assert.equal(
+    oversized.json<{ error: { code: string } }>().error.code,
+    "PAYLOAD_TOO_LARGE",
+  );
+  assert.equal(createCalls, 1);
 });
 
 test("cross-site portal POST is rejected", async () => {
@@ -703,6 +886,33 @@ test("documentation routes render separate task pages", async () => {
   assert.equal(apiResource.statusCode, 200);
   assert.match(apiResource.body(), /nju\.academic\.timetable/);
   assert.match(apiResource.body(), /nju:\/\/academic\/timetable/);
+
+  const fileDelivery = await request(server, "GET", "/docs/file-delivery");
+  assert.equal(fileDelivery.statusCode, 200);
+  assert.match(fileDelivery.body(), /X-Nova-File-Token/);
+  assert.match(fileDelivery.body(), /\/nova\/v1\/file-deliveries/);
+  assert.match(fileDelivery.body(), /255 字节/);
+});
+
+test("dashboard shows Box connection state without credentials", async () => {
+  const server = serverUnderTest({
+    sessions: {
+      getUser: async () => user,
+      hasActiveSession: async () => true,
+      boxConnectionState: async () => "connected",
+    },
+  });
+  const cfg = config();
+  const cookie = `nova_portal=${new PortalCookieCodec(
+    cfg.keyRing.cookieHmac,
+    clock,
+  ).encode(user.id, 3600)}`;
+  const response = await request(server, "GET", "/dashboard", { cookie });
+
+  assert.equal(response.statusCode, 200);
+  assert.match(response.body(), /Box 文件交付/);
+  assert.match(response.body(), /已开通/);
+  assert.doesNotMatch(response.body(), /repo-secret|account-token/);
 });
 
 test("application detail is read-only", async () => {

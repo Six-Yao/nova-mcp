@@ -4,7 +4,9 @@ import {
   randomId,
   type Agent,
   type AgentSession,
+  type BoxConnection,
   type DataEnvelope,
+  type FileDelivery,
   type ManagedMcp,
   type ManagedMcpInstallation,
   type ManagedMcpSession,
@@ -45,6 +47,17 @@ interface AgentRow extends QueryResultRow {
   user_id: string;
   client_name: string;
   created_at: Date;
+}
+
+interface BoxConnectionRow extends QueryResultRow {
+  user_id: string;
+  status: "connected" | "failed";
+  repo_id: string | null;
+  token_envelope: string | null;
+  connected_at: Date | null;
+  last_attempt_at: Date;
+  last_error_code: string | null;
+  updated_at: Date;
 }
 
 interface AgentSessionRow extends QueryResultRow {
@@ -161,6 +174,24 @@ interface ManagedSessionRow extends QueryResultRow {
   revoked_at: Date | null;
 }
 
+interface FileDeliveryRow extends QueryResultRow {
+  id: string;
+  user_id: string;
+  principal_kind: "agent" | "oauth_client";
+  principal_id: string;
+  managed_mcp_id: string;
+  installation_id: string;
+  filename: string;
+  box_path: string;
+  created_at: Date;
+  expires_at: Date;
+  cleanup_status: "active" | "pending" | "done";
+  cleanup_attempts: number;
+  cleanup_error_code: string | null;
+  deleted_at: Date | null;
+  updated_at: Date;
+}
+
 function identityOf(value: unknown): NjuIdentity {
   if (!value || typeof value !== "object") return {};
   const output: NjuIdentity = {};
@@ -202,6 +233,19 @@ function agentOf(row: AgentRow): Agent {
     userId: row.user_id,
     clientName: row.client_name,
     createdAt: row.created_at,
+  };
+}
+
+function boxConnectionOf(row: BoxConnectionRow): BoxConnection {
+  return {
+    userId: row.user_id,
+    status: row.status,
+    repoId: row.repo_id,
+    tokenEnvelope: row.token_envelope,
+    connectedAt: row.connected_at,
+    lastAttemptAt: row.last_attempt_at,
+    lastErrorCode: row.last_error_code,
+    updatedAt: row.updated_at,
   };
 }
 
@@ -328,6 +372,28 @@ function managedSessionOf(row: ManagedSessionRow): ManagedMcpSession {
     createdAt: row.created_at,
     expiresAt: row.expires_at,
     revokedAt: row.revoked_at,
+  };
+}
+
+function fileDeliveryOf(row: FileDeliveryRow): FileDelivery {
+  return {
+    id: row.id,
+    userId: row.user_id,
+    principal: {
+      kind: row.principal_kind,
+      id: row.principal_id,
+    },
+    managedMcpId: row.managed_mcp_id,
+    installationId: row.installation_id,
+    filename: row.filename,
+    boxPath: row.box_path,
+    createdAt: row.created_at,
+    expiresAt: row.expires_at,
+    cleanupStatus: row.cleanup_status,
+    cleanupAttempts: row.cleanup_attempts,
+    cleanupErrorCode: row.cleanup_error_code,
+    deletedAt: row.deleted_at,
+    updatedAt: row.updated_at,
   };
 }
 
@@ -561,6 +627,94 @@ export class PostgresStore implements Store {
 
   async deleteExpiredLoginStates(now: Date): Promise<void> {
     await this.query("DELETE FROM nova.login_states WHERE expires_at < $1", [now]);
+  }
+
+  async getBoxConnection(userId: string): Promise<BoxConnection | null> {
+    const result = await this.query<BoxConnectionRow>(
+      "SELECT * FROM nova.box_connections WHERE user_id = $1",
+      [userId],
+    );
+    return result.rows[0] ? boxConnectionOf(result.rows[0]) : null;
+  }
+
+  async saveBoxConnection(input: {
+    userId: string;
+    repoId: string;
+    tokenEnvelope: string;
+    now: Date;
+  }): Promise<BoxConnection> {
+    const result = await this.query<BoxConnectionRow>(
+      `INSERT INTO nova.box_connections
+         (user_id, status, repo_id, token_envelope, connected_at,
+          last_attempt_at, last_error_code, updated_at)
+       VALUES ($1, 'connected', $2, $3, $4, $4, NULL, $4)
+       ON CONFLICT (user_id) DO UPDATE
+         SET status = 'connected',
+             repo_id = EXCLUDED.repo_id,
+             token_envelope = EXCLUDED.token_envelope,
+             connected_at = EXCLUDED.connected_at,
+             last_attempt_at = EXCLUDED.last_attempt_at,
+             last_error_code = NULL,
+             updated_at = EXCLUDED.updated_at
+       RETURNING *`,
+      [input.userId, input.repoId, input.tokenEnvelope, input.now],
+    );
+    return boxConnectionOf(result.rows[0]!);
+  }
+
+  async recordBoxConnectionFailure(input: {
+    userId: string;
+    errorCode: string;
+    now: Date;
+  }): Promise<BoxConnection> {
+    const result = await this.query<BoxConnectionRow>(
+      `INSERT INTO nova.box_connections
+         (user_id, status, repo_id, token_envelope, connected_at,
+          last_attempt_at, last_error_code, updated_at)
+       VALUES ($1, 'failed', NULL, NULL, NULL, $3, $2, $3)
+       ON CONFLICT (user_id) DO UPDATE
+         SET status = 'failed',
+             repo_id = NULL,
+             token_envelope = NULL,
+             connected_at = NULL,
+             last_attempt_at = EXCLUDED.last_attempt_at,
+             last_error_code = EXCLUDED.last_error_code,
+             updated_at = EXCLUDED.updated_at
+       RETURNING *`,
+      [input.userId, input.errorCode, input.now],
+    );
+    return boxConnectionOf(result.rows[0]!);
+  }
+
+  async recordBoxConnectionAttemptFailure(input: {
+    userId: string;
+    errorCode: string;
+    now: Date;
+  }): Promise<BoxConnection | null> {
+    const result = await this.query<BoxConnectionRow>(
+      `INSERT INTO nova.box_connections
+         (user_id, status, repo_id, token_envelope, connected_at,
+          last_attempt_at, last_error_code, updated_at)
+       VALUES ($1, 'failed', NULL, NULL, NULL, $3, $2, $3)
+       ON CONFLICT (user_id) DO UPDATE
+         SET status = 'failed',
+             repo_id = NULL,
+             token_envelope = NULL,
+             connected_at = NULL,
+             last_attempt_at = EXCLUDED.last_attempt_at,
+             last_error_code = EXCLUDED.last_error_code,
+             updated_at = EXCLUDED.updated_at
+         WHERE nova.box_connections.status = 'failed'
+       RETURNING *`,
+      [input.userId, input.errorCode, input.now],
+    );
+    return result.rows[0] ? boxConnectionOf(result.rows[0]) : null;
+  }
+
+  async deleteBoxConnection(userId: string): Promise<void> {
+    await this.query("DELETE FROM nova.box_connections WHERE user_id = $1", [
+      userId,
+    ]);
   }
 
   async findOrCreateAgent(input: {
@@ -1264,6 +1418,164 @@ export class PostgresStore implements Store {
       "DELETE FROM nova.managed_mcp_sessions WHERE expires_at < $1",
       [now],
     );
+  }
+
+  async createFileDelivery(input: {
+    id: string;
+    userId: string;
+    principal: Principal;
+    managedMcpId: string;
+    installationId: string;
+    filename: string;
+    boxPath: string;
+    expiresAt: Date;
+    now: Date;
+  }): Promise<FileDelivery> {
+    const result = await this.query<FileDeliveryRow>(
+      `INSERT INTO nova.file_deliveries
+         (id, user_id, principal_kind, principal_id, managed_mcp_id,
+          installation_id, filename, box_path, created_at, expires_at,
+          cleanup_status, updated_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'active', $9)
+       RETURNING *`,
+      [
+        input.id,
+        input.userId,
+        input.principal.kind,
+        input.principal.id,
+        input.managedMcpId,
+        input.installationId,
+        input.filename,
+        input.boxPath,
+        input.now,
+        input.expiresAt,
+      ],
+    );
+    return fileDeliveryOf(result.rows[0]!);
+  }
+
+  async getFileDeliveryForUser(
+    userId: string,
+    id: string,
+  ): Promise<FileDelivery | null> {
+    const result = await this.query<FileDeliveryRow>(
+      "SELECT * FROM nova.file_deliveries WHERE user_id = $1 AND id = $2",
+      [userId, id],
+    );
+    return result.rows[0] ? fileDeliveryOf(result.rows[0]) : null;
+  }
+
+  async beginFileDeliveryCleanupForUser(input: {
+    userId: string;
+    id: string;
+    leaseOwner: string;
+    leaseMs: number;
+    now: Date;
+  }): Promise<FileDelivery | null> {
+    const leaseUntil = new Date(input.now.getTime() + input.leaseMs);
+    const result = await this.query<FileDeliveryRow>(
+      `UPDATE nova.file_deliveries
+       SET cleanup_status = 'pending',
+           cleanup_attempts = cleanup_attempts + 1,
+           cleanup_error_code = NULL,
+           cleanup_lease_owner = $3,
+           cleanup_lease_until = $4,
+           updated_at = $5
+       WHERE id = $1 AND user_id = $2
+         AND expires_at > $5
+         AND (
+           cleanup_status = 'active'
+           OR (
+             cleanup_status = 'pending'
+             AND (cleanup_lease_until IS NULL OR cleanup_lease_until <= $5)
+           )
+         )
+       RETURNING *`,
+      [input.id, input.userId, input.leaseOwner, leaseUntil, input.now],
+    );
+    return result.rows[0] ? fileDeliveryOf(result.rows[0]) : null;
+  }
+
+  async leaseFileDeliveriesForCleanup(input: {
+    now: Date;
+    leaseOwner: string;
+    leaseMs: number;
+    limit: number;
+  }): Promise<FileDelivery[]> {
+    const leaseUntil = new Date(input.now.getTime() + input.leaseMs);
+    const result = await this.query<FileDeliveryRow>(
+      `WITH due AS (
+         SELECT id
+         FROM nova.file_deliveries
+         WHERE (
+           cleanup_status = 'pending'
+           AND (cleanup_lease_until IS NULL OR cleanup_lease_until <= $1)
+         )
+         OR (
+           cleanup_status = 'active'
+           AND expires_at <= $1
+         )
+         ORDER BY expires_at
+         LIMIT $4
+         FOR UPDATE SKIP LOCKED
+       )
+       UPDATE nova.file_deliveries AS d
+       SET cleanup_status = 'pending',
+           cleanup_attempts = d.cleanup_attempts + 1,
+           cleanup_error_code = NULL,
+           cleanup_lease_owner = $2,
+           cleanup_lease_until = $3,
+           updated_at = $1
+       FROM due
+       WHERE d.id = due.id
+       RETURNING d.*`,
+      [input.now, input.leaseOwner, leaseUntil, input.limit],
+    );
+    return result.rows.map(fileDeliveryOf);
+  }
+
+  async markFileDeliveryCleanupComplete(input: {
+    id: string;
+    leaseOwner: string;
+    now: Date;
+  }): Promise<boolean> {
+    const result = await this.query<{ id: string }>(
+      `UPDATE nova.file_deliveries
+       SET cleanup_status = 'done',
+           cleanup_error_code = NULL,
+           cleanup_lease_owner = NULL,
+           cleanup_lease_until = NULL,
+           deleted_at = $3,
+           updated_at = $3
+       WHERE id = $1
+         AND cleanup_status = 'pending'
+         AND cleanup_lease_owner = $2
+       RETURNING id`,
+      [input.id, input.leaseOwner, input.now],
+    );
+    return (result.rowCount ?? 0) > 0;
+  }
+
+  async markFileDeliveryCleanupFailed(input: {
+    id: string;
+    leaseOwner: string;
+    errorCode: string;
+    now: Date;
+    retryAt: Date;
+  }): Promise<boolean> {
+    const result = await this.query<{ id: string }>(
+      `UPDATE nova.file_deliveries
+       SET cleanup_error_code = $3,
+           cleanup_lease_owner = NULL,
+           cleanup_lease_until = $5,
+           updated_at = $4
+       WHERE id = $1
+         AND cleanup_status = 'pending'
+         AND cleanup_lease_owner = $2
+       RETURNING id`,
+      [input.id, input.leaseOwner, input.errorCode, input.now, input.retryAt],
+    );
+    return (result.rowCount ?? 0) > 0;
   }
 
   async getCache<T>(key: string, now: Date): Promise<DataEnvelope<T> | null> {

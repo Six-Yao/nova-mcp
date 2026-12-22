@@ -1,4 +1,5 @@
 import type { AuthContext, ManagedMcpInstallation, NjuSession, User } from "../src/core/api.js";
+import type { BoxConnectionProvisioner } from "../src/auth/api.js";
 
 export const user: User = {
   id: "11111111-1111-4111-8111-111111111111",
@@ -35,4 +36,10 @@ export const authContext: AuthContext = {
   agentId: null,
   agentSessionId: null,
   scopes: ["nju-academic:read"],
+};
+
+export const boxProvisioner: BoxConnectionProvisioner = {
+  provision: async () => undefined,
+  remove: async () => undefined,
+  state: async () => "disconnected",
 };

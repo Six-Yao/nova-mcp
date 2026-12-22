@@ -1,5 +1,5 @@
 ---
-date: 2026-11-30
+date: 2026-12-22
 status: current
 code:
   - src/mcp/tools.ts
@@ -34,7 +34,7 @@ v1 采用控制面加通用路由，而不是把每个子工具静态展开成�
 - 不把子 MCP 工具静态复制进主 MCP 的 `tools/list`。
 - 不在 `nova_list_mcps` 请求期间连接上游 MCP。
 - 不接受调用方传入 `userId`、`principalId`、`clientId`、上游 URL 或任意 host。
-- 不返回 `upstream_url`、断言、data token 或其他服务端配置。
+- 不返回 `upstream_url`、断言、data token、file token 或其他服务端配置。
 - v1 不承诺透传 MCP progress、cancellation 或 sampling；普通工具结果和错误保持
   可用。
 
@@ -194,7 +194,9 @@ v1 采用控制面加通用路由，而不是把每个子工具静态展开成�
 ```
 
 `arguments` 可选，默认空对象。`slug` 必须是已注册且已安装的 MCP；`tool` 由子 MCP
-自己校验。主 MCP 不把调用方凭据转发给子 MCP，而是重新签发短期断言和 data token。
+自己校验。主 MCP 不把调用方凭据转发给子 MCP，而是重新签发短期断言和 data token；
+安装 scope 包含 `nova-file:deliver` 时，同时签发 `X-Nova-File-Token`，见
+[`file-delivery.md`](./file-delivery.md)。
 
 成功时原样返回子 MCP 的 `CallToolResult`：
 
@@ -241,7 +243,8 @@ Host / Agent ── nova_list_mcps ──► 主 MCP
 - `nova_list_mcp_tools` 和 `nova_call_mcp_tool` 每次重新检查 active 南大会话、
   安装未撤销、scope 和身份属性。
 - 主 MCP 不把客户端 `Authorization`、Cookie 或 `Mcp-Session-Id` 透传给子 MCP；
-  只使用新签发的短期断言和 data token。
+  只使用新签发的短期断言、data token，以及安装 scope 含文件能力时的
+  `X-Nova-File-Token`。
 - `nova_list_mcp_tools` 的上游响应按请求隔离，不跨用户缓存；错误只暴露稳定错误码，
   不泄露上游 URL、堆栈或原始响应。
 - 上游超时、重定向、过大响应和不可解析响应统一返回 `UPSTREAM_UNAVAILABLE`；

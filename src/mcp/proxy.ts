@@ -73,6 +73,10 @@ export class ManagedMcpProxy {
       installation.scopes,
     );
     const dataToken = await this.options.sessions.issueDataToken(context.auth, mcp);
+    const fileToken = await this.options.sessions.issueFileToken(
+      context.auth,
+      mcp,
+    );
 
     const sessionHash = context.clientSessionToken
       ? hmacToken(this.options.keyRing.tokenHmac, context.clientSessionToken)
@@ -122,6 +126,7 @@ export class ManagedMcpProxy {
     headers.set("authorization", `Bearer ${assertion.assertion}`);
     headers.set("x-nova-mcp-slug", mcp.slug);
     headers.set("x-nova-data-token", dataToken.token);
+    if (fileToken) headers.set("x-nova-file-token", fileToken.token);
     if (upstreamSessionId) headers.set("mcp-session-id", upstreamSessionId);
 
     const method = request.method ?? "GET";

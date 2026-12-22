@@ -1,20 +1,22 @@
 # Nova MCP
 
 Nova 是南京大学统一身份认证的 MCP 网关。它把 CAS 登录、会话保活、OAuth 2.1、
-Agent 会话、受管 MCP 代理和数据面封装成一个可部署服务，让第三方 MCP 在用户授权下
-访问南大身份与数据，同时始终接触不到密码、CASTGC 或门户 Cookie。
+Agent 会话、受管 MCP 代理、数据面和 Box 文件交付封装成一个可部署服务，让第三方
+MCP 在用户授权下访问南大身份与数据并交付文件，同时始终接触不到密码、CASTGC 或
+门户 Cookie。
 
 当前版本：`0.1.1`。项目仍处于早期阶段，数据资源和开发者接口会继续扩展。
 
 ## 能力与边界
 
-Nova 提供四个面：
+Nova 提供五个面：
 
 | 面 | 能力 |
 | --- | --- |
-| 身份面 | CAS 登录、南大会话保活、OAuth 2.1、短期身份断言 |
+| 身份面 | CAS 登录、南大会话保活、OAuth 2.1、短期身份断言、Box 自动开通 |
 | 受管 MCP 面 | MCP 注册、用户安装、按 principal 隔离、`/mcp/<slug>` 代理 |
 | 数据面 | 使用用户 active 会话按需取数，返回稳定、带版本的 DTO |
+| 文件交付面 | 用 file token 创建 Box 交付目录、直传文件、重新签发下载链接和到期清理 |
 | 控制面 | 浏览器自动登录握手与 CAS 交接、授权、控制台、应用详情和开发者文档 |
 
 Nova 有意不提供：
@@ -23,6 +25,7 @@ Nova 有意不提供：
 - 向下游转发 CASTGC、门户 Cookie 或 Nova access token；
 - 在身份断言中携带课表、成绩等业务数据；
 - 由核心维护一套覆盖所有上游系统的全局数据模型。
+- 在 Nova 中转、缓存或保存 Box 文件正文，或持久化 Box 密码和账号级 token。
 
 如果你要接入已有能力，应优先复用现有 MCP 目录和数据面。新增数据源需要先走接口
 提案，见 [`CONTRIBUTING.md`](./CONTRIBUTING.md#新接口提案)。
@@ -92,6 +95,7 @@ npm run mcp:register -- \
 | 接入自带 headless 浏览器的 MCP | [`docs/browser-access.md`](./docs/browser-access.md) |
 | 注册或发现可用 MCP | [`docs/mcp-catalog.md`](./docs/mcp-catalog.md) |
 | 调用已发布的数据资源 | [`docs/data-plane.md`](./docs/data-plane.md) |
+| 交付 Box 文件 | [`docs/file-delivery.md`](./docs/file-delivery.md) |
 | 新增数据源或 resource | [`CONTRIBUTING.md`](./CONTRIBUTING.md#新接口提案) |
 | 修改门户或 UI | [`docs/portal-ui.md`](./docs/portal-ui.md) |
 | 理解模块边界 | [`docs/architecture.md`](./docs/architecture.md) |
@@ -126,7 +130,7 @@ TEST_DATABASE_URL='postgres://...' npm run test:integration
 
 | 变量 | 必填 | 说明 |
 | --- | --- | --- |
-| `NOVA_MASTER_KEY` | 是 | 根密钥；派生 token 哈希、Cookie 加密/签名、CASTGC 加密和 Ed25519 种子 |
+| `NOVA_MASTER_KEY` | 是 | 根密钥；派生 token 哈希、Cookie 加密/签名、CASTGC/Box token 加密和 Ed25519 种子 |
 | `NOVA_DATABASE_URL` | 是 | PostgreSQL 连接串 |
 | `NOVA_PUBLIC_BASE_URL` | 否 | 对外 origin，默认 `http://localhost:3000` |
 | `NOVA_LISTEN_HOST` / `NOVA_PORT` | 否 | 监听地址与端口 |
@@ -142,8 +146,8 @@ TEST_DATABASE_URL='postgres://...' npm run test:integration
 | `NOVA_BROWSER_ENABLED` | 否 | 启用浏览器登录标记拦截、自动授权复检与 CAS 握手，默认关闭 |
 | `NOVA_BROWSER_HANDOFF_TIMEOUT_MS` | 否 | 调用子 MCP 握手工具的超时，默认 35000 毫秒 |
 
-`NOVA_MASTER_KEY` 不可更换：换 key 会导致已有 CASTGC、token/session 哈希和断言
-全部失效。
+`NOVA_MASTER_KEY` 不可更换：换 key 会导致已有 CASTGC、Box 库级 token、token/session
+哈希和断言全部失效。
 
 ## 文档
 
@@ -154,6 +158,7 @@ TEST_DATABASE_URL='postgres://...' npm run test:integration
 | [`docs/architecture.md`](./docs/architecture.md) | 模块、依赖矩阵和能力边界 |
 | [`docs/managed-mcp.md`](./docs/managed-mcp.md) | 受管 MCP 身份与代理契约 |
 | [`docs/browser-access.md`](./docs/browser-access.md) | 浏览器提供者、自动登录握手与 CAS 交接契约 |
+| [`docs/file-delivery.md`](./docs/file-delivery.md) | Box 自动开通、文件交付控制面与清理契约 |
 | [`docs/mcp-catalog.md`](./docs/mcp-catalog.md) | 主 MCP 的目录、安装和工具调用契约 |
 | [`docs/data-plane.md`](./docs/data-plane.md) | 数据面资源、参数、DTO 和错误语义 |
 | [`docs/data-adapters.md`](./docs/data-adapters.md) | 数据源 adapter 的接入规范 |

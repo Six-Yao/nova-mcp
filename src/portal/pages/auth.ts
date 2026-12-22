@@ -1,6 +1,7 @@
 import {
   BROWSER_SCOPE,
   escapeHtml,
+  FILE_DELIVERY_SCOPE,
   parseScopes,
   type OAuthClient,
 } from "../../core/api.js";
@@ -21,7 +22,7 @@ export function renderLogin(
   return layout(
     `<div class="auth-wrap">
   <h1>登录 Nova</h1>
-  <p class="lead">凭据只用于南京大学统一身份认证。Nova 保存加密后的会话凭据，不会把它交给下游。</p>
+  <p class="lead">凭据用于南京大学统一身份认证，并在本次请求中开通个人 Box 文件交付。密码和 Box 临时账号凭证只在请求内存中使用；Box 开通失败不影响登录。</p>
   ${error ? notice(error, "error") : ""}
   <form method="post" action="/login" class="form-card">
     <input type="hidden" name="returnTo" value="${escapeHtml(returnTo)}">
@@ -46,6 +47,9 @@ export interface ConsentPageInput {
 
 export function renderConsent(input: ConsentPageInput): string {
   const browserRisk = parseScopes(input.params.scope).includes(BROWSER_SCOPE);
+  const requestsFileDelivery = (input.params.scope ?? "")
+    .split(/\s+/)
+    .includes(FILE_DELIVERY_SCOPE);
   const hidden = Object.entries(input.params)
     .map(
       ([key, value]) =>
@@ -73,6 +77,7 @@ export function renderConsent(input: ConsentPageInput): string {
     <label style="display:flex;gap:10px;align-items:flex-start"><input type="checkbox" name="risk_ack" value="1" required> 我理解该 MCP 可在无需逐次确认的情况下复用我的南大登录态并修改网站数据。</label>`
         : ""
     }
+    ${requestsFileDelivery ? notice("该客户端可以把文件写入你的个人 Box 专用资料库，并让本地 Agent 通过单文件下载链接获取；Nova 不保存文件正文。", "info") : ""}
     <div class="consent-actions">
       <button type="submit" name="decision" value="allow">允许授权</button>
       <button type="submit" name="decision" value="deny" class="secondary">取消</button>

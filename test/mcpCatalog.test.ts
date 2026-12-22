@@ -16,7 +16,7 @@ import {
   type McpToolResult,
   type ManagedMcpToolInvoker,
 } from "../src/mcp/api.js";
-import { authContext, installation, njuSession } from "./helpers.js";
+import { authContext, boxProvisioner, installation, njuSession } from "./helpers.js";
 
 const clock = { now: () => new Date("2026-01-01T00:00:00Z") };
 const keyRing = createKeyRing(Buffer.alloc(32, 9));
@@ -190,6 +190,7 @@ test("available MCP discovery filters required identity attributes", async () =>
     assertionTtlSeconds: 300,
     dataTokenTtlSeconds: 90,
     agentSessionTtlSeconds: 3600,
+    boxProvisioner,
   });
 
   const available = await service.listAvailableManagedMcps(authContext);
@@ -449,7 +450,9 @@ test("nova_call_mcp_tool rejects non-object arguments", async () => {
   );
 });
 
-function invokerSessions(): SessionServiceType {
+function invokerSessions(
+  fileToken: string | null = null,
+): SessionServiceType {
   return {
     getManagedMcpBySlug: async () => mcp(),
     authorizeManagedMcp: async () => ({
@@ -467,6 +470,8 @@ function invokerSessions(): SessionServiceType {
       token: "data-token",
       expiresAt: clock.now(),
     }),
+    issueFileToken: async () =>
+      fileToken ? { token: fileToken, expiresAt: clock.now() } : null,
   } as unknown as SessionServiceType;
 }
 
@@ -528,11 +533,63 @@ test("managed invoker initializes upstream before listing tools", async () => {
   );
   assert.equal(calls[0]?.headers.get("authorization"), "Bearer assertion-jwt");
   assert.equal(calls[0]?.headers.get("x-nova-data-token"), "data-token");
+  assert.equal(calls[0]?.headers.get("x-nova-file-token"), null);
   assert.equal(calls[0]?.headers.get("x-nova-mcp-slug"), "calendar");
   assert.equal(calls[0]?.headers.get("cookie"), null);
   assert.equal(calls[0]?.headers.get("mcp-session-id"), null);
   assert.equal(calls[1]?.headers.get("mcp-session-id"), "upstream-session");
   assert.equal(calls[2]?.headers.get("mcp-session-id"), "upstream-session");
+});
+
+test("managed invoker forwards X-Nova-File-Token when issued", async () => {
+  const calls: UpstreamCall[] = [];
+  const fetchImpl: typeof fetch = async (_input, init) => {
+    if (init?.method === "DELETE") return new Response(null, { status: 202 });
+    const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+    calls.push({ body, headers: new Headers(init?.headers) });
+    if (body.method === "initialize") {
+      return new Response(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id: body.id,
+          result: {
+            protocolVersion: "2025-06-18",
+            capabilities: { tools: {} },
+            serverInfo: { name: "calendar", version: "1.0.0" },
+          },
+        }),
+        {
+          status: 200,
+          headers: {
+            "content-type": "application/json",
+            "mcp-session-id": "upstream-session",
+          },
+        },
+      );
+    }
+    if (body.method === "notifications/initialized") {
+      return new Response(null, { status: 202 });
+    }
+    if (body.method === "tools/list") {
+      return Response.json({
+        jsonrpc: "2.0",
+        id: body.id,
+        result: { tools: [] },
+      });
+    }
+    throw new Error(`unexpected method ${String(body.method)}`);
+  };
+  const invoker = new HttpManagedMcpToolInvoker({
+    sessions: invokerSessions("file-token"),
+    auth: authContext,
+    logger: createSilentLogger(),
+    fetch: fetchImpl,
+  });
+
+  await invoker.listTools("calendar");
+
+  assert.equal(calls[0]?.headers.get("x-nova-file-token"), "file-token");
+  assert.equal(calls[0]?.headers.get("x-nova-data-token"), "data-token");
 });
 
 test("managed invoker parses SSE tool results and preserves error flags", async () => {

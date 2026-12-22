@@ -343,3 +343,215 @@ test(
     }
   },
 );
+
+test(
+  "Box connections preserve connected credentials across failed provisioning attempts",
+  { skip: databaseUrl ? false : "TEST_DATABASE_URL is not set" },
+  async () => {
+    const pool = createPool(databaseUrl!);
+    const store = createStore(pool);
+    try {
+      await runMigrations(pool, { logger: createSilentLogger() });
+      const now = new Date();
+      const user = await store.findOrCreateUser({
+        njuSub: `box-${randomId()}`,
+        identity: {},
+        now,
+      });
+
+      const connected = await store.saveBoxConnection({
+        userId: user.id,
+        repoId: "repo-box-1",
+        tokenEnvelope: "v1.encrypted-box-token",
+        now,
+      });
+      assert.equal(connected.status, "connected");
+      assert.equal(connected.repoId, "repo-box-1");
+
+      const preserved = await store.recordBoxConnectionAttemptFailure({
+        userId: user.id,
+        errorCode: "BOX_UNAVAILABLE",
+        now: new Date(now.getTime() + 1000),
+      });
+      assert.equal(preserved, null);
+      const stillConnected = await store.getBoxConnection(user.id);
+      assert.equal(stillConnected?.status, "connected");
+      assert.equal(stillConnected?.repoId, "repo-box-1");
+      assert.equal(stillConnected?.tokenEnvelope, "v1.encrypted-box-token");
+
+      const rejected = await store.recordBoxConnectionFailure({
+        userId: user.id,
+        errorCode: "BOX_TOKEN_REJECTED",
+        now: new Date(now.getTime() + 2000),
+      });
+      assert.equal(rejected.status, "failed");
+      assert.equal(rejected.repoId, null);
+      assert.equal(rejected.tokenEnvelope, null);
+      assert.equal(rejected.lastErrorCode, "BOX_TOKEN_REJECTED");
+
+      const updatedFailure = await store.recordBoxConnectionAttemptFailure({
+        userId: user.id,
+        errorCode: "BOX_UNAVAILABLE",
+        now: new Date(now.getTime() + 3000),
+      });
+      assert.equal(updatedFailure?.status, "failed");
+      assert.equal(updatedFailure?.lastErrorCode, "BOX_UNAVAILABLE");
+
+      await store.deleteBoxConnection(user.id);
+      assert.equal(await store.getBoxConnection(user.id), null);
+
+      const failedFromAbsent = await store.recordBoxConnectionAttemptFailure({
+        userId: user.id,
+        errorCode: "BOX_INTERNAL",
+        now: new Date(now.getTime() + 4000),
+      });
+      assert.equal(failedFromAbsent?.status, "failed");
+    } finally {
+      await store.close();
+    }
+  },
+);
+
+test(
+  "file deliveries retry cleanup under a lease and finish idempotently",
+  { skip: databaseUrl ? false : "TEST_DATABASE_URL is not set" },
+  async () => {
+    const pool = createPool(databaseUrl!);
+    const store = createStore(pool);
+    try {
+      await runMigrations(pool, { logger: createSilentLogger() });
+      const now = new Date();
+      const user = await store.findOrCreateUser({
+        njuSub: `delivery-${randomId()}`,
+        identity: {},
+        now,
+      });
+      const mcp = await store.upsertManagedMcp({
+        slug: `file-${randomId().slice(0, 8)}`,
+        name: "File Delivery",
+        audience: `file-${randomId()}`,
+        upstreamUrl: "https://upstream.example/mcp",
+        description: "",
+        allowedScopes: ["nova-file:deliver"],
+        requiredAttributes: {},
+        status: "published",
+        now,
+      });
+      const principal = { kind: "agent" as const, id: randomId() };
+      const installation = await store.upsertInstallation({
+        userId: user.id,
+        principal,
+        managedMcpId: mcp.id,
+        scopes: ["nova-file:deliver"],
+        now,
+      });
+      const deliveryId = `fd_${randomId()}`;
+      const expiresAt = new Date(now.getTime() + 30 * 60 * 1000);
+      const created = await store.createFileDelivery({
+        id: deliveryId,
+        userId: user.id,
+        principal,
+        managedMcpId: mcp.id,
+        installationId: installation.id,
+        filename: "report.pdf",
+        boxPath: `/nova-deliveries/${deliveryId}/`,
+        expiresAt,
+        now,
+      });
+      assert.equal(created.cleanupStatus, "active");
+
+      const firstLease = await store.beginFileDeliveryCleanupForUser({
+        userId: user.id,
+        id: deliveryId,
+        leaseOwner: "cleaner-a",
+        leaseMs: 60_000,
+        now: new Date(now.getTime() + 3000),
+      });
+      assert.equal(firstLease?.cleanupStatus, "pending");
+      assert.equal(firstLease?.cleanupAttempts, 1);
+      assert.equal(
+        await store.beginFileDeliveryCleanupForUser({
+          userId: user.id,
+          id: deliveryId,
+          leaseOwner: "cleaner-b",
+          leaseMs: 60_000,
+          now: new Date(now.getTime() + 4000),
+        }),
+        null,
+      );
+
+      const failedAt = new Date(now.getTime() + 10_000);
+      assert.equal(
+        await store.markFileDeliveryCleanupFailed({
+          id: deliveryId,
+          leaseOwner: "cleaner-a",
+          errorCode: "UPSTREAM_UNAVAILABLE",
+          now: failedAt,
+          retryAt: new Date(failedAt.getTime() + 60_000),
+        }),
+        true,
+      );
+      assert.equal(
+        await store.markFileDeliveryCleanupComplete({
+          id: deliveryId,
+          leaseOwner: "cleaner-a",
+          now: failedAt,
+        }),
+        false,
+      );
+
+      const retryLease = await store.beginFileDeliveryCleanupForUser({
+        userId: user.id,
+        id: deliveryId,
+        leaseOwner: "cleaner-b",
+        leaseMs: 60_000,
+        now: new Date(failedAt.getTime() + 60_001),
+      });
+      assert.equal(retryLease?.cleanupAttempts, 2);
+      assert.equal(
+        await store.markFileDeliveryCleanupComplete({
+          id: deliveryId,
+          leaseOwner: "cleaner-b",
+          now: new Date(failedAt.getTime() + 70_000),
+        }),
+        true,
+      );
+      const done = await store.getFileDeliveryForUser(user.id, deliveryId);
+      assert.equal(done?.cleanupStatus, "done");
+      assert.equal(done?.cleanupErrorCode, null);
+      assert.ok(done?.deletedAt);
+
+      const expiredId = `fd_${randomId()}`;
+      const expired = await store.createFileDelivery({
+        id: expiredId,
+        userId: user.id,
+        principal,
+        managedMcpId: mcp.id,
+        installationId: installation.id,
+        filename: "expired.pdf",
+        boxPath: `/nova-deliveries/${expiredId}/`,
+        expiresAt: new Date(now.getTime() + 30 * 60 * 1000),
+        now,
+      });
+      assert.equal(expired.cleanupStatus, "active");
+      const cleanerNow = new Date(now.getTime() + 31 * 60 * 1000);
+      const leased = await store.leaseFileDeliveriesForCleanup({
+        now: cleanerNow,
+        leaseOwner: "background",
+        leaseMs: 60_000,
+        limit: 20,
+      });
+      assert.ok(leased.some((delivery) => delivery.id === expiredId));
+      assert.equal(
+        await store.markFileDeliveryCleanupComplete({
+          id: expiredId,
+          leaseOwner: "background",
+          now: cleanerNow,
+        }),
+        true,
+      );
+    } finally {
+      await store.close();
+    }
+  },
+);

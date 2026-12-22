@@ -28,6 +28,7 @@ export interface KeyRing {
   ipHmac: Buffer;
   castgc: Buffer;
   sessionEnvelope: Buffer;
+  boxToken: Buffer;
   assertionPrivateKey: KeyObject;
   assertionPublicKey: KeyObject;
   assertionKeyId: string;
@@ -58,6 +59,7 @@ export function createKeyRing(
     ipHmac: deriveKey(masterKey, "ip-hmac"),
     castgc: deriveKey(masterKey, "castgc-aes"),
     sessionEnvelope: deriveKey(masterKey, "managed-session-aes"),
+    boxToken: deriveKey(masterKey, "box-token-aes"),
     assertionPrivateKey,
     assertionPublicKey: createPublicKey(assertionPrivateKey),
     assertionKeyId,

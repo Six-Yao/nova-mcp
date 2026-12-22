@@ -55,6 +55,12 @@ const CONTRACT_PAGES: DocsNavItem[] = [
     description: "principal、scope 和身份断言。",
   },
   {
+    id: "file-delivery",
+    path: "/docs/file-delivery",
+    title: "文件交付",
+    description: "Box 专用资料库、文件凭证和直传流程。",
+  },
+  {
     id: "data",
     path: "/docs/data",
     title: "数据面",
@@ -154,8 +160,18 @@ const META: Record<string, DocsPageMeta> = {
       { id: "data-token", title: "数据凭证" },
     ],
   },
-  data: {
+  "file-delivery": {
     ...CONTRACT_PAGES[1]!,
+    toc: [
+      { id: "flow", title: "交付流程" },
+      { id: "token", title: "文件凭证" },
+      { id: "endpoints", title: "端点" },
+      { id: "upload", title: "上传与下载" },
+      { id: "errors", title: "错误语义" },
+    ],
+  },
+  data: {
+    ...CONTRACT_PAGES[2]!,
     toc: [
       { id: "endpoints", title: "端点" },
       { id: "discovery", title: "资源发现" },
@@ -171,7 +187,7 @@ const META: Record<string, DocsPageMeta> = {
     ],
   },
   registration: {
-    ...CONTRACT_PAGES[2]!,
+    ...CONTRACT_PAGES[3]!,
     toc: [
       { id: "parameters", title: "注册参数" },
       { id: "upstream", title: "上游要求" },
@@ -269,7 +285,7 @@ export function renderDocsOverview(input: DocsPageInput): string {
 ${docsSection(
   "reading",
   "阅读顺序",
-  `<p>推荐顺序是快速开始 → 身份与授权 → 数据面 → API → 注册受管 MCP。每一页只解释当前步骤需要知道的边界，完整协议以仓库中的契约文档为准。</p>`,
+  `<p>推荐顺序是快速开始 → 身份与授权 → 数据面 → 文件交付 → API → 注册受管 MCP。每一页只解释当前步骤需要知道的边界，完整协议以仓库中的契约文档为准。</p>`,
 )}
 ${docsSection(
   "boundaries",
@@ -335,7 +351,7 @@ export function renderDocsIdentity(input: DocsPageInput): string {
 ${docsSection(
   "scope",
   "授权范围",
-  `<p>scope 按数据域划分，例如 <code>nju-academic:read</code> 覆盖该域内已发布的数据资源。受管 MCP 注册时声明的 <code>allowed_scopes</code> 是能力上限；Agent 安装整体授予上限，OAuth 安装授予客户端已授权范围与上限的交集。</p><p>用户在授权页整体确认范围，不逐项选择 resource。上游仍应按工具实际需要调用数据面。</p>`,
+  `<p>scope 按能力划分。数据域 scope 例如 <code>nju-academic:read</code> 覆盖该域内已发布的数据资源；文件交付使用独立能力，授权后可写入用户 Box 专用资料库并生成单文件下载链接，见<a class="text-link" href="/docs/file-delivery">文件交付</a>。</p><p>受管 MCP 注册时声明的 <code>allowed_scopes</code> 是能力上限；Agent 安装整体授予上限，OAuth 安装授予客户端已授权范围与上限的交集。用户在授权页整体确认范围，不逐项选择 resource。上游仍应按工具实际需要调用相应控制面。</p>`,
     )}
 ${docsSection(
   "assertion",
@@ -354,7 +370,7 @@ ${docsSection(
 ${docsSection(
   "data-token",
   "数据凭证",
-  `<p>Nova 把短期 data token 放在 <code>X-Nova-Data-Token</code> 请求头转发给上游。调用数据面时，上游把它放进 <code>Authorization: Bearer</code>。data token 只用于数据面，不能访问 <code>/mcp</code>。</p>`,
+  `<p>Nova 把短期 data token 放在 <code>X-Nova-Data-Token</code> 请求头转发给上游。调用数据面时，上游把它放进 <code>Authorization: Bearer</code>。data token 只用于数据面，不能访问 <code>/mcp</code>。安装包含文件交付能力时，Nova 还会同请求签发独立的 <code>X-Nova-File-Token</code>。</p>`,
     )}`,
     input,
   );
@@ -392,6 +408,77 @@ ${docsSection(
       ["424", "<code>UPSTREAM_UNAVAILABLE</code>", "上游系统不可用或不可解析"],
     ],
   )}<p>错误响应包含稳定 code、可读 message 和 requestId。排障使用 requestId，不把上游响应或内部异常直接展示给用户。</p>`,
+    )}`,
+    input,
+  );
+}
+
+export function renderDocsFileDelivery(input: DocsPageInput): string {
+  const flow = `子 MCP ── file token ──► Nova 文件控制面 ──► Box 专用资料库
+   │                              │
+   └──── 文件直传 Box ◄───────────┘
+                                  │
+                     Nova 签发单文件下载链接
+                                  │
+                   本地 Agent ◄── Box 直接下载`;
+  return renderDocsPage(
+    "file-delivery",
+    `${docsSection(
+      "flow",
+      "交付流程",
+      `<p>Nova 在用户登录时开通个人 Box 专用资料库。受管 MCP 获得文件交付授权后，可以为单次交付创建固定目录和目录级上传链接；文件正文由子 MCP 直接上传到 Box，再由本地 Agent 直接从 Box 下载。Nova 只处理元数据，不接收、不缓存、不代理文件字节。</p>${codeBlock(flow, "数据流")}`,
+    )}
+${docsSection(
+      "token",
+      "文件凭证",
+      `<p>安装包含文件交付能力时，Nova 在代理请求中增加 <code>X-Nova-File-Token</code> 请求头。上游调用文件控制面时把它放入 <code>Authorization: Bearer</code>。</p>${codeBlock(
+        `X-Nova-File-Token: <file token>
+Authorization: Bearer <file token>`,
+        "HTTP",
+      )}<p>file token 固定 5 分钟有效，audience 绑定到文件控制面，scope 固定为 <code>nova-file:deliver</code>，身份绑定到用户、principal、MCP 和安装。它不能访问 <code>/mcp</code> 或数据面。每次请求都会重新检查 active 南大会话、安装、scope、MCP 状态和 Box 连接；不要把 token 写入日志或交给浏览器。</p>`,
+    )}
+${docsSection(
+      "endpoints",
+      "端点",
+      `${dataTable(
+        ["方法与路径", "用途", "成功状态"],
+        [
+          ["<code>POST /nova/v1/file-deliveries</code>", "创建交付目录和上传链接", "201"],
+          ["<code>POST /nova/v1/file-deliveries/:id/download</code>", "重新签发单文件下载链接", "200"],
+          ["<code>DELETE /nova/v1/file-deliveries/:id</code>", "结束交付并删除 Box 目录", "204"],
+        ],
+      )}${codeBlock(
+        `POST /nova/v1/file-deliveries
+Authorization: Bearer <file token>
+Content-Type: application/json
+
+{"filename":"Ch08.1 Graph - Representation and Traversal.pdf"}`,
+        "创建交付",
+      )}<p>创建端点只接受 JSON 元数据，不接受 multipart、文件流、base64 或任意 URL。下载和删除端点不接受请求体。</p>`,
+    )}
+${docsSection(
+      "upload",
+      "上传与下载",
+      `<p>创建响应包含 <code>deliveryId</code>、清洗后的 <code>filename</code> 和目录级上传能力：<code>upload.url</code>、文件字段名 <code>file</code>，以及必须随 multipart 提交的 <code>upload.fields</code>。<code>parent_dir</code> 固定为 <code>/nova-deliveries/&lt;deliveryId&gt;/</code>，调用方不能指定其他路径。子 MCP 将 <code>upload.fields</code> 全部作为表单字段，再添加 <code>file</code> 文件字段，直接上传到 Box。</p><p>文件名经 NFC 规范化并去除首尾空白，拒绝空名、<code>.</code>、<code>..</code>、路径分隔符、控制字符和超过 255 字节的名称。Nova 不检查上传是否完成，也不校验文件是否存在、大小或摘要；上传失败、过慢或文件名变化由子 MCP、Box 和用户承担。</p><p>子 MCP 上传后调用下载端点，Nova 按声明路径向 Box 申请单文件链接；文件不存在时 Box 的 404 映射为 <code>NOT_FOUND</code>。链接只交给本地 Agent 直接下载，不经过 Nova，也不应转发或重复使用。交付在创建 30 分钟后过期，到期或显式删除都会清理目录；清理失败会保留待清理状态并进入重试租约。Box 删除的目录可能进入回收站，但目录立即失效。</p>`,
+    )}
+${docsSection(
+      "errors",
+      "错误语义",
+      `${dataTable(
+        ["HTTP", "code", "含义"],
+        [
+          ["400", "<code>INVALID_INPUT</code>", "元数据缺失、格式错误或请求体非法"],
+          ["401", "<code>AUTH_REQUIRED</code>", "file token 缺失、无效或过期"],
+          ["403", "<code>ACCESS_DENIED</code>", "会话、安装、身份或 Box 授权不满足"],
+          ["403", "<code>SCOPE_REQUIRED</code>", "安装未授予文件交付能力"],
+          ["404", "<code>NOT_FOUND</code>", "交付不存在、已过期、不属于当前调用方或 Box 中无文件"],
+          ["415", "<code>UNSUPPORTED_MEDIA_TYPE</code>", "请求不是 JSON 元数据或包含不支持的正文"],
+          ["413", "<code>PAYLOAD_TOO_LARGE</code>", "JSON 元数据请求体超过上限"],
+          ["424", "<code>BOX_NOT_CONNECTED</code>", "用户 Box 未开通或库级凭证失效"],
+          ["424", "<code>UPSTREAM_UNAVAILABLE</code>", "Box 暂时不可用或返回异常"],
+          ["500", "<code>INTERNAL</code>", "未分类错误，不泄露内部细节"],
+        ],
+      )}<p>错误响应使用统一 JSON 形状，包含稳定 code、可读 message 和 requestId；排障使用 requestId，不展示 Box 上游响应、Box 凭证或文件内容。</p>`,
     )}`,
     input,
   );
@@ -523,7 +610,7 @@ export function renderDocsRegistration(input: DocsPageInput): string {
           ["<code>name</code>", "用户可见名称"],
           ["<code>audience</code>", "身份断言的 audience，全局唯一，通常与 slug 相同"],
           ["<code>upstream_url</code>", "Streamable HTTP 地址，必须使用 HTTPS 且从 Nova 服务可达"],
-          ["<code>allowed_scopes</code>", "允许申请的数据能力上限，只能使用已发布 resource 的 scope"],
+          ["<code>allowed_scopes</code>", "允许申请的数据或文件能力上限；数据 scope 必须来自已发布 resource"],
           ["<code>description</code>", "目录中的功能摘要"],
           ["<code>required_attributes</code>", "可选身份属性白名单；省略表示只要求已登录"],
         ],
@@ -532,7 +619,7 @@ export function renderDocsRegistration(input: DocsPageInput): string {
 ${docsSection(
   "upstream",
   "上游要求",
-  `<ul><li>上游必须从 <code>X-Nova-Data-Token</code> 读取数据凭证，并在工具执行期间调用数据面。</li><li>不要依赖客户端原始 <code>Authorization</code>、Cookie 或长期 token。</li><li>不要记录或转发客户端凭据、断言或 data token。</li><li>身份断言只用于确认用户和 principal，不携带数据正文。</li></ul>`,
+  `<ul><li>需要数据时，上游从 <code>X-Nova-Data-Token</code> 读取数据凭证，并在工具执行期间调用数据面。</li><li>安装包含文件交付能力时，上游从 <code>X-Nova-File-Token</code> 读取文件凭证，调用文件控制面并把文件直接传到 Box；文件正文不得回传 Nova。</li><li>不要依赖客户端原始 <code>Authorization</code>、Cookie 或长期 token。</li><li>不要记录或转发客户端凭据、断言、data token 或 file token。</li><li>身份断言只用于确认用户和 principal，不携带数据、文件正文或长期凭证。</li></ul>`,
     )}
 ${docsSection(
   "verification",

@@ -20,6 +20,9 @@ export interface BrowserLoginOutcome {
   reason?: string;
 }
 
+export const FILE_DELIVERY_SCOPE = "nova-file:deliver";
+export const FILE_TOKEN_AUDIENCE = "nova-file";
+
 export interface NjuIdentity {
   [attribute: string]: string[];
 }
@@ -233,4 +236,38 @@ export interface AuditEvent {
   sizeBytes: number | null;
   errorCode: string | null;
   createdAt: Date;
+}
+
+export type BoxConnectionStatus = "connected" | "failed";
+
+export interface BoxConnection {
+  userId: UserId;
+  status: BoxConnectionStatus;
+  repoId: string | null;
+  tokenEnvelope: string | null;
+  connectedAt: Date | null;
+  lastAttemptAt: Date;
+  lastErrorCode: string | null;
+  updatedAt: Date;
+}
+
+export type BoxConnectionState = "connected" | "failed" | "disconnected";
+
+export type FileDeliveryCleanupStatus = "active" | "pending" | "done";
+
+export interface FileDelivery {
+  id: string;
+  userId: UserId;
+  principal: Principal;
+  managedMcpId: ManagedMcpId;
+  installationId: InstallationId;
+  filename: string;
+  boxPath: string;
+  createdAt: Date;
+  expiresAt: Date;
+  cleanupStatus: FileDeliveryCleanupStatus;
+  cleanupAttempts: number;
+  cleanupErrorCode: string | null;
+  deletedAt: Date | null;
+  updatedAt: Date;
 }

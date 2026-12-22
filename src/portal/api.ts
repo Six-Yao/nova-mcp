@@ -11,6 +11,7 @@ export {
   renderDocsApi,
   renderDocsApiResource,
   renderDocsData,
+  renderDocsFileDelivery,
   renderDocsIdentity,
   renderDocsOverview,
   renderDocsQuickStart,

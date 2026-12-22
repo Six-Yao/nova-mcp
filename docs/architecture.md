@@ -1,16 +1,22 @@
 ---
-date: 2026-12-16
+date: 2026-12-22
 status: current
 code:
   - src/core/api.ts
+  - src/core/domain.ts
   - src/persistence/api.ts
+  - src/persistence/storeTypes.ts
   - src/auth/api.ts
+  - src/auth/box.ts
+  - src/auth/boxConnection.ts
+  - src/auth/fileDelivery.ts
   - src/oauth/api.ts
   - src/portal/api.ts
   - src/mcp/api.ts
   - src/data/api.ts
   - src/server/api.ts
   - src/index.ts
+  - db/migrations/003_file_delivery.sql
 ---
 
 # Architecture
@@ -19,15 +25,16 @@ code:
 
 Nova 是南京大学统一身份认证的 MCP 网关：把 CAS 登录、会话保活、OAuth 2.1、
 Agent 会话和受管 MCP 代理封装成一个可部署服务，并让第三方 MCP 在不接触密码、
-CASTGC 和门户 Cookie 的前提下，按用户授权访问南大身份与数据。
+CASTGC 和门户 Cookie 的前提下，按用户授权访问南大身份、数据并交付 Box 文件。
 
-本文件描述当前实现的结构。实现按四个面组织：
+本文件描述当前实现的结构。实现按五个面组织：
 
 | 面 | 职责 |
 | --- | --- |
-| 身份面 | CAS 登录、NJU 会话、Agent 会话、OAuth 2.1、身份断言 |
-| 受管 MCP 面 | 注册、安装、按 principal 隔离、`/mcp/<slug>` 代理 |
+| 身份面 | CAS 登录、NJU 会话、Agent 会话、OAuth 2.1、身份断言、Box 自动开通 |
+| 受管 MCP 面 | 注册、安装、按 principal 隔离、`/mcp/<slug>` 代理与能力凭证转发 |
 | 数据面 | 按用户取数、规范化资源、scope、缓存与审计 |
+| 文件交付面 | Box 专用资料库、交付目录控制、单文件下载链接与到期清理 |
 | 控制面 | 门户、控制台、CLI、开发者文档、审计 |
 
 设计目标：
@@ -35,9 +42,10 @@ CASTGC 和门户 Cookie 的前提下，按用户授权访问南大身份与数�
 - Host 只配置一个 URL；用户浏览器完成登录和授权，配置里不出现密码或长期 token。
 - 每个用户、每个 Host / OAuth 客户端独立授权，凭证不能跨 principal 冒充。
 - 下游 MCP 永远拿不到 CASTGC、门户 Cookie、Nova access token；只拿到短期断言或
-  数据面 token。
+  数据/文件能力 token。
 - 南大数据按需取用，不在断言或安装时预推送；数据 schema 由适配器/领域拥有，核心
   不维护全局数据本体。
+- 文件正文只在子 MCP、Box 和本地 Agent 之间流动；Nova 只处理文件交付元数据。
 
 ## 边界与依赖
 
@@ -59,7 +67,7 @@ core        → 无
 | --- | --- | --- | --- |
 | core | `src/core/` | `api.ts` | 领域词汇、配置、错误、日志、令牌、HTTP、密码学 |
 | persistence | `src/persistence/` | `api.ts` | PostgreSQL、SQL、迁移、事务、端口 |
-| auth | `src/auth/` | `api.ts` | CAS、NJU 会话、Agent 会话、保活、受管 MCP 授权与断言 |
+| auth | `src/auth/` | `api.ts` | CAS、NJU 会话、Agent 会话、保活、Box 开通、文件交付控制面、受管 MCP 授权与断言 |
 | oauth | `src/oauth/` | `api.ts` | OAuth 2.1、DCR、PKCE、code/token、refresh 轮换 |
 | portal | `src/portal/` | `api.ts` | 浏览器登录、控制台、应用详情、接入文档、HTML 外壳 |
 | mcp | `src/mcp/` | `api.ts` | MCP 工具、身份裁决、Streamable HTTP、受管代理 |
@@ -120,6 +128,19 @@ Nova 只负责身份、安装与 scope 复检和 CAS 票据交接；浏览器、
 CASTGC。每次握手自动完成，结果直接回到原工具调用。完整契约见
 [`browser-access.md`](./browser-access.md)。
 
+### 文件交付
+
+```text
+用户登录 ──► CAS 成功后开通 Box 专用资料库与库级 token ──► 加密保存
+子 MCP ── file token ──► Nova 文件控制面 ──► 目录级上传 / 单文件下载能力
+子 MCP ── 文件正文 ─────────────────────────► Box ──► 本地 Agent
+```
+
+Nova 只保存 Box 资料库定位信息和加密后的库级 token，不保存密码、账号级 token 或
+文件正文。交付目录固定为 `/nova-deliveries/<deliveryId>/`，上传和下载链接都只覆盖
+本次交付。后台清理删除交付目录，失败按租约重试。完整契约见
+[`file-delivery.md`](./file-delivery.md)。
+
 ## 关键决策
 
 - **一个模块一个 `api.ts`。** 公开粗粒度能力，不暴露 repository、SQL builder 或页面
@@ -130,15 +151,18 @@ CASTGC。每次握手自动完成，结果直接回到原工具调用。完整�
 - **持久化封装。** SQL、迁移和事务都留在 `persistence`；应用模块只拿 `Store`
   聚合端口。
 - **身份只来自凭据。** 不从工具参数、User-Agent、client name 推断人。
-- **受管 MCP 是身份代理，不是数据通道。** 上游拿到的是短期断言；数据另走数据面。
+- **受管 MCP 只代理身份与能力凭证。** 上游拿到短期身份断言，以及按安装范围签发的
+  data token 或 file token；数据与文件正文分别走各自控制面，不进入代理响应。
+- **文件正文不经过 Nova。** Nova 只处理目录、上传链接、下载链接和清理，避免把
+  文件带宽、缓存和泄露责任带回网关。
 - **数据面是拉取，不是推送。** 课表等数据动态变化，按需取数比安装时快照可靠。
 - **浏览器能力属于提供者。** Nova 只识别标准登录请求，并向持有相应 scope 的受管
   MCP 交付绑定精确 service 的一次性票据；第三方或用户魔改的浏览器实现复用同一
   契约，不需要修改 Nova 本体。
 - **数据 schema 归适配器。** 核心只认 namespace、resource、scope 和薄信封；每个
   适配器拥有自己的领域字段和版本。
-- **scope 按域。** 例如 `nju-academic:read` 覆盖课表、考试、成绩，避免按功能拆
-  scope。
+- **scope 按能力域。** 数据 scope 按域覆盖（例如 `nju-academic:read`）；文件交付
+  使用独立能力 scope `nova-file:deliver`。
 - **无全局单例。** 依赖显式传参、可实例化，只有组合根装配。
 
 ## 曾经否决的方案
@@ -157,4 +181,5 @@ CASTGC。每次握手自动完成，结果直接回到原工具调用。完整�
 
 - 不在核心维护全局数据本体或通用查询语言。
 - 不向下游转发 CASTGC、门户 Cookie 或原始 token。
+- 不在 Nova 中转、缓存或保存 Box 文件正文，也不保存 Box 账号级 token。
 - 不让 `data` 变成万能模块；数据源差异留在 adapter。

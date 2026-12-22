@@ -1,5 +1,5 @@
 ---
-date: 2026-12-07
+date: 2026-12-22
 status: current
 code:
   - src/mcp/proxy.ts
@@ -59,6 +59,8 @@ Nova 的资源端点；Nova 用该用户的 active 南大会话取数，规范�
 
 scope 仍然是授权上限，不是调用清单。一个 MCP 声明 `nju-academic:read` 后，可以在
 需要时调用该域内已发布的 resource，但不能越过安装范围调用其他数据域。
+安装 scope 包含 `nova-file:deliver` 时，代理另行签发只用于文件控制面的 file token；
+它不属于 data token，数据面不会因它获得任何数据 resource 权限。
 
 ### 端点
 
@@ -163,7 +165,7 @@ namespace/resource 返回 `RESOURCE_NOT_FOUND`。
 
 ### Scope
 
-scope 按域，不按字段或功能：
+数据 scope 按域，不按字段或功能：
 
 ```text
 nju-academic:read     课表、成绩、学业预警和培养方案；后续考试复用该域 scope
@@ -177,7 +179,10 @@ nju-card:read         一卡通余额、流水（未提供）
 - 安装 scope 是本次整体授予的集合：Agent 安装等于 `allowed_scopes`，OAuth 安装等于
   客户端已授权 scope 与 `allowed_scopes` 的交集；data token 的 scope 等于安装 scope。
 - v1 数据面只读；写操作需要单独设计审批、幂等和审计，不复用 `:read`。
-- 只有存在已注册 resource 的 scope 会出现在对外 metadata 和开发者文档中。
+- 只有存在已注册 resource 的数据 scope 会出现在数据资源目录和开发者文档中。
+- 文件交付使用独立能力 scope `nova-file:deliver`，不映射数据 resource，见
+  [`file-delivery.md`](./file-delivery.md)。对外 OAuth metadata 同时列出已注册数据
+  scope 和该能力 scope。
 - scope 字符集沿用现有断言校验：字母、数字、`:`、`_`、`-`。因此域前缀用
   `nju-academic`，不用 `nju.academic`。
 
@@ -204,6 +209,10 @@ iat / exp（默认 90 秒，可配置为 60–120 秒）
 
 数据面只接受 `aud=nova-data`；身份断言（`aud=<slug>`）不能直接当 data token 使用。
 data token 也不能访问 `/mcp` 或 `/mcp/<slug>`。
+
+安装 scope 包含文件交付能力时，代理还会签发 `X-Nova-File-Token`；file token 只接受
+`aud=nova-file`，只能调用文件控制面，不包含数据 resource 权限，具体见
+[`file-delivery.md`](./file-delivery.md)。
 
 ### 适配器
 
@@ -247,6 +256,8 @@ data token 也不能访问 `/mcp` 或 `/mcp/<slug>`。
   不能只信 token 内的快照。
 - **短 TTL。** data token 默认 90 秒，可配置为 60–120 秒；上游应在工具执行期间使用，
   不缓存 token。
+- **能力隔离。** data token、file token 和身份断言分别绑定各自的 audience，不能互相
+  替代；文件交付 scope 不授予任何数据 resource 访问权。
 - **按用户隔离。** 缓存键至少包含 `user_id`、principal、resource、参数和 schema
   版本；禁止跨用户命中。登出/卸载后清理该用户缓存，短 TTL 兜底。
 - **限流。** 按 principal + resource 限流；上游系统配额由适配器单独控制。
