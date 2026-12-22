@@ -204,3 +204,122 @@ test("managed proxy rejects upstream redirects", async () => {
       error.code === "UPSTREAM_UNAVAILABLE",
   );
 });
+
+test("managed proxy blocks direct browser login handoff calls", async () => {
+  let upstreamCalls = 0;
+  const proxy = new ManagedMcpProxy({
+    store: {
+      getManagedMcpBySlug: async () =>
+        mcpWithUrl("https://browser.example/mcp", ["nova-browser:interact"]),
+      getManagedSessionByHash: async () => null,
+      putManagedSession: async () => undefined,
+    },
+    sessions: fakeSessions(["nova-browser:interact"]),
+    keyRing,
+    clock,
+    logger: createSilentLogger(),
+    fetch: async () => {
+      upstreamCalls += 1;
+      throw new Error("upstream must not be called");
+    },
+  });
+  const response = new FakeResponse();
+  await assert.rejects(
+    () =>
+      proxy.handle(
+        fakeRequest(
+          JSON.stringify({
+            jsonrpc: "2.0",
+            id: 1,
+            method: "tools/call",
+            params: {
+              name: "nova_browser_login_handoff",
+              arguments: {
+                sessionId: "session-1",
+                serviceUrl: "https://ehall.nju.edu.cn",
+                loginUrl: "https://ehall.nju.edu.cn?ticket=ST-forged",
+              },
+            },
+          }),
+          { "content-type": "application/json" },
+        ) as unknown as Parameters<ManagedMcpProxy["handle"]>[0],
+        response as unknown as Parameters<ManagedMcpProxy["handle"]>[1],
+        {
+          slug: "browser",
+          auth: authContext,
+          clientSessionToken: null,
+          requestId: "req-handoff",
+        },
+      ),
+    (error: unknown) =>
+      error instanceof Error &&
+      "code" in error &&
+      error.code === "ACCESS_DENIED",
+  );
+  assert.equal(upstreamCalls, 0);
+});
+
+test("managed proxy carries browser scope in the standard assertion only", async () => {
+  const scopes = ["nova-browser:interact"];
+  const captured: Headers[] = [];
+  let assertedScopes: string[] | undefined;
+  const sessions = fakeSessions(scopes) as SessionService & {
+    assertion: (
+      auth: typeof authContext,
+      audience: string,
+      scopes?: string[],
+    ) => Promise<{
+      assertion: string;
+      expiresAt: Date;
+      audience: string;
+      scopes: string[];
+      keyId: string;
+    }>;
+  };
+  sessions.assertion = async (_auth, audience, requested) => {
+    assertedScopes = requested;
+    return {
+      assertion: "assertion-jwt",
+      expiresAt: clock.now(),
+      audience,
+      scopes: requested ?? [],
+      keyId: keyRing.assertionKeyId,
+    };
+  };
+  const proxy = new ManagedMcpProxy({
+    store: {
+      getManagedMcpBySlug: async () =>
+        mcpWithUrl("https://browser.example/mcp", scopes),
+      getManagedSessionByHash: async () => null,
+      putManagedSession: async () => undefined,
+    },
+    sessions,
+    keyRing,
+    clock,
+    logger: createSilentLogger(),
+    fetch: async (_input, init) => {
+      captured.push(new Headers(init?.headers));
+      return new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result: {} }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    },
+  });
+  const response = new FakeResponse();
+  await proxy.handle(
+    fakeRequest(
+      JSON.stringify({ jsonrpc: "2.0", id: 1, method: "ping" }),
+      { accept: "application/json" },
+    ) as unknown as Parameters<ManagedMcpProxy["handle"]>[0],
+    response as unknown as Parameters<ManagedMcpProxy["handle"]>[1],
+    {
+      slug: "calendar",
+      auth: authContext,
+      clientSessionToken: null,
+      requestId: "request-1",
+    },
+  );
+  assert.deepEqual(assertedScopes, scopes);
+  assert.equal(captured[0]?.get("authorization"), "Bearer assertion-jwt");
+  assert.equal(captured[0]?.get("x-nova-browser-token"), null);
+});

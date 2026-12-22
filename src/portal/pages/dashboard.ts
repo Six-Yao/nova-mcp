@@ -4,7 +4,7 @@ import type {
   ManagedMcpInstallation,
   OAuthClientGrantView,
 } from "../../core/api.js";
-import { escapeHtml } from "../../core/api.js";
+import { BROWSER_SCOPE, escapeHtml } from "../../core/api.js";
 import {
   buildPrincipals,
   findPrincipal,
@@ -55,13 +55,19 @@ function installForm(
 ): string {
   if (choices.length === 0) return "";
   const id = `install-principal-${index}`;
+  const browser = mcp.allowedScopes.includes(BROWSER_SCOPE);
   return `<form class="install-form" method="post" action="/dashboard/install">
   <input type="hidden" name="slug" value="${escapeHtml(mcp.slug)}">
   <label for="${id}" class="sr-only">选择安装 ${escapeHtml(mcp.name)} 的身份</label>
   <select id="${id}" name="principal" aria-label="安装 ${escapeHtml(mcp.name)} 到" required>
     ${choices.map((principal) => `<option value="${escapeHtml(principal.value)}">${escapeHtml(optionLabel(principal))}</option>`).join("")}
   </select>
-  <button type="submit">安装</button>
+  ${
+    browser
+      ? `<label style="flex-basis:100%;margin:0"><input type="checkbox" name="risk_ack" value="1" required> 我理解安装后，该 MCP 可在授权有效期间无需逐次确认地复用我的南大登录态访问公网 CAS 站点，并可操作网页、提交表单和修改数据。</label>`
+      : ""
+  }
+  <button type="submit">${browser ? "确认并安装" : "安装"}</button>
 </form>`;
 }
 

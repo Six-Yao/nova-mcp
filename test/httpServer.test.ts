@@ -137,6 +137,24 @@ test("health check reports the current Nova version", async () => {
   assert.deepEqual(response.json(), { ok: true, version: NOVA_VERSION });
 });
 
+test("removed browser login confirmation routes return 404", async () => {
+  const server = serverUnderTest();
+  const list = await request(server, "GET", "/dashboard/browser-login");
+  assert.equal(list.statusCode, 404);
+  const detail = await request(
+    server,
+    "GET",
+    "/dashboard/browser-login/request-1",
+  );
+  assert.equal(detail.statusCode, 404);
+  const approve = await request(
+    server,
+    "POST",
+    "/dashboard/browser-login/request-1/approve",
+  );
+  assert.equal(approve.statusCode, 404);
+});
+
 test("MCP initialize with ?session=1 creates an Agent session", async () => {
   const response = await request(
     serverUnderTest(),
@@ -362,6 +380,89 @@ test("OAuth consent grants all requested scopes without per-scope inputs", async
   assert.equal(approved.statusCode, 303);
   assert.equal(authorizedScope, "nju-academic:read nju-library:read");
   assert.equal(authorizedLabel, "  Office   Desktop  ");
+});
+
+test("OAuth consent requires an explicit browser-risk confirmation", async () => {
+  let authorized = false;
+  const oauthClient = {
+    clientId: "client-1",
+    clientSecretHash: null,
+    clientName: "Browser Client",
+    redirectUris: ["https://client.example/callback"],
+    grantTypes: ["authorization_code"],
+    tokenEndpointAuthMethod: "none" as const,
+    createdAt: clock.now(),
+    updatedAt: clock.now(),
+  };
+  const server = serverUnderTest({
+    sessions: {
+      getUser: async () => user,
+      hasActiveSession: async () => true,
+    },
+    oauth: {
+      validateAuthorizeRequest: async () => oauthClient,
+      authorize: async () => {
+        authorized = true;
+        return {
+          redirectUrl: "https://client.example/callback?code=nova_ac_test",
+        };
+      },
+    },
+  });
+  const cfg = config();
+  const cookie = `nova_portal=${new PortalCookieCodec(
+    cfg.keyRing.cookieHmac,
+    clock,
+  ).encode(user.id, 3600)}`;
+  const query = new URLSearchParams({
+    client_id: "client-1",
+    redirect_uri: "https://client.example/callback",
+    response_type: "code",
+    scope: "nova-browser:interact",
+    state: "state-1",
+    code_challenge: "a".repeat(43),
+    code_challenge_method: "S256",
+  });
+  const consent = await request(
+    server,
+    "GET",
+    `/oauth/authorize?${query}`,
+    { cookie },
+  );
+  assert.match(consent.body(), /浏览器交互能力/);
+  assert.match(consent.body(), /无需逐次确认/);
+  assert.match(consent.body(), /name="risk_ack"/);
+
+  const form = new URLSearchParams(query);
+  form.set("decision", "allow");
+  const missing = await request(
+    server,
+    "POST",
+    "/oauth/authorize",
+    {
+      cookie,
+      origin: "https://nova.example",
+      "content-type": "application/x-www-form-urlencoded",
+    },
+    form.toString(),
+  );
+  assert.equal(missing.statusCode, 400);
+  assert.equal(authorized, false);
+
+  form.set("risk_ack", "1");
+  const approved = await request(
+    server,
+    "POST",
+    "/oauth/authorize",
+    {
+      cookie,
+      origin: "https://nova.example",
+      "content-type": "application/x-www-form-urlencoded",
+    },
+    form.toString(),
+  );
+  assert.equal(approved.statusCode, 303);
+  assert.equal(authorized, true);
 });
 
 test("OAuth client revocation requires same-origin and a portal login", async () => {

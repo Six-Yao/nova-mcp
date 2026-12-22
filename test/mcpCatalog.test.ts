@@ -179,6 +179,9 @@ test("available MCP discovery filters required identity attributes", async () =>
       check: async () => {
         throw new Error("unused");
       },
+      issueServiceTicket: async () => {
+        throw new Error("unused");
+      },
     },
     keyRing,
     clock,

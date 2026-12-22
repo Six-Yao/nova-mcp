@@ -1,4 +1,9 @@
-import { AppError, encryptCasPassword, type Logger } from "../core/api.js";
+import {
+  AppError,
+  encryptCasPassword,
+  validateBrowserServiceUrl,
+  type Logger,
+} from "../core/api.js";
 import {
   extractCasMessage,
   extractRedirect,
@@ -20,6 +25,10 @@ export interface CasLoginResult {
 export interface CasClient {
   login(username: string, password: string): Promise<CasLoginResult>;
   check(castgc: string): Promise<CasLoginResult>;
+  issueServiceTicket(
+    castgc: string,
+    serviceUrl: string,
+  ): Promise<{ loginUrl: string }>;
 }
 
 export interface CasClientOptions {
@@ -68,6 +77,15 @@ function isRedirect(status: number): boolean {
     status === 307 ||
     status === 308
   );
+}
+
+function appendServiceTicket(serviceUrl: string, ticket: string): string {
+  const separator = !serviceUrl.includes("?")
+    ? "?"
+    : serviceUrl.endsWith("?") || serviceUrl.endsWith("&")
+      ? ""
+      : "&";
+  return `${serviceUrl}${separator}ticket=${encodeURIComponent(ticket)}`;
 }
 
 /**
@@ -324,6 +342,37 @@ export class NjuCasClient implements CasClient {
       service,
     );
     return { ...identity, castgc, authTime: new Date() };
+  }
+
+  async issueServiceTicket(
+    castgc: string,
+    serviceUrl: string,
+  ): Promise<{ loginUrl: string }> {
+    validateBrowserServiceUrl(serviceUrl);
+    const validation = await this.validateCastgc(castgc, serviceUrl);
+    if (validation.status === "invalid") {
+      throw new AppError("NO_ACTIVE_SESSION", "南京大学会话已失效。", {
+        details: {
+          reason: validation.reason,
+          status: validation.httpStatus,
+        },
+      });
+    }
+    if (validation.status === "unknown") {
+      throw new AppError(
+        "UPSTREAM_UNAVAILABLE",
+        "无法确认南京大学会话状态。",
+        {
+          details: {
+            reason: validation.reason,
+            status: validation.httpStatus,
+          },
+        },
+      );
+    }
+    return {
+      loginUrl: appendServiceTicket(serviceUrl, validation.ticket),
+    };
   }
 
   private async identify(

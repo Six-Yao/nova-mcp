@@ -1,5 +1,5 @@
 ---
-date: 2026-12-01
+date: 2026-12-16
 status: current
 code:
   - src/core/api.ts
@@ -103,6 +103,23 @@ Host ── /mcp/<slug> ──► 安装/会话/属性检查 ──► 短期身
 数据面只接受已注册 namespace 和受控参数；不接受任意 URL；缓存按用户隔离。完整契约
 见 [`data-plane.md`](./data-plane.md)。
 
+### 浏览器能力
+
+```text
+Agent ── 主 MCP ──► Nova ── 受管 MCP（可选浏览器提供者）
+                      │
+                      ├─ 工具结果含 novaBrowserLogin
+                      ├─ 复检会话、安装与 scope
+                      ├─ CASTGC 留在 Nova ─► CAS ─► 一次性 ST
+                      ├─ 固定握手工具 ─► 同一子 MCP ─► 目标站点
+                      └─ 同步结果 ─► 原工具调用 ─► Agent
+```
+
+Nova 只负责身份、安装与 scope 复检和 CAS 票据交接；浏览器、页面
+交互和站点 Cookie 留在子 MCP。Nova 不运行浏览器，不接管画面，也不向任何下游交付
+CASTGC。每次握手自动完成，结果直接回到原工具调用。完整契约见
+[`browser-access.md`](./browser-access.md)。
+
 ## 关键决策
 
 - **一个模块一个 `api.ts`。** 公开粗粒度能力，不暴露 repository、SQL builder 或页面
@@ -115,6 +132,9 @@ Host ── /mcp/<slug> ──► 安装/会话/属性检查 ──► 短期身
 - **身份只来自凭据。** 不从工具参数、User-Agent、client name 推断人。
 - **受管 MCP 是身份代理，不是数据通道。** 上游拿到的是短期断言；数据另走数据面。
 - **数据面是拉取，不是推送。** 课表等数据动态变化，按需取数比安装时快照可靠。
+- **浏览器能力属于提供者。** Nova 只识别标准登录请求，并向持有相应 scope 的受管
+  MCP 交付绑定精确 service 的一次性票据；第三方或用户魔改的浏览器实现复用同一
+  契约，不需要修改 Nova 本体。
 - **数据 schema 归适配器。** 核心只认 namespace、resource、scope 和薄信封；每个
   适配器拥有自己的领域字段和版本。
 - **scope 按域。** 例如 `nju-academic:read` 覆盖课表、考试、成绩，避免按功能拆

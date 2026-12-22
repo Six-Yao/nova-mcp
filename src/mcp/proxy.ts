@@ -2,6 +2,7 @@ import { Readable } from "node:stream";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import {
   AppError,
+  BROWSER_LOGIN_HANDOFF_TOOL,
   decryptSecret,
   encryptSecret,
   hmacToken,
@@ -128,6 +129,7 @@ export class ManagedMcpProxy {
       method === "GET" || method === "HEAD"
         ? undefined
         : await readBody(request, MAX_PROXY_BODY);
+    if (body) assertNoDirectBrowserHandoff(body);
     const abort = new AbortController();
     response.on("close", () => {
       if (!response.writableEnded) abort.abort();
@@ -203,5 +205,34 @@ export class ManagedMcpProxy {
       }
     });
     stream.pipe(response);
+  }
+}
+
+function assertNoDirectBrowserHandoff(body: Buffer): void {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(body.toString("utf8"));
+  } catch {
+    return;
+  }
+  const messages = Array.isArray(parsed) ? parsed : [parsed];
+  for (const raw of messages) {
+    if (!raw || typeof raw !== "object") continue;
+    const message = raw as { method?: unknown; params?: unknown };
+    if (
+      message.method !== "tools/call" ||
+      !message.params ||
+      typeof message.params !== "object"
+    ) {
+      continue;
+    }
+    if (
+      (message.params as { name?: unknown }).name === BROWSER_LOGIN_HANDOFF_TOOL
+    ) {
+      throw new AppError(
+        "ACCESS_DENIED",
+        "浏览器登录握手只能由 Nova 在受管 MCP 返回登录标记后调用。",
+      );
+    }
   }
 }

@@ -18,6 +18,12 @@ const REQUIRED_SECTIONS: Record<string, string[]> = {
     "## 安全与错误",
     "## 曾经否决的方案",
   ],
+  "browser-access.md": [
+    "## 是什么",
+    "## 契约",
+    "## 安全与错误",
+    "## 曾经否决的方案",
+  ],
   "mcp-catalog.md": [
     "## 是什么",
     "## 契约",
@@ -58,6 +64,7 @@ const REQUIRED_SECTIONS: Record<string, string[]> = {
     "## 会话",
     "## OAuth",
     "## 受管 MCP",
+    "## 浏览器能力",
     "## 数据面",
     "## 数据库",
     "## MCP / HTTP",
@@ -68,6 +75,7 @@ const REQUIRED_SECTIONS: Record<string, string[]> = {
 const TITLES: Record<string, string> = {
   "architecture.md": "Architecture",
   "managed-mcp.md": "Managed MCP",
+  "browser-access.md": "Browser Access",
   "mcp-catalog.md": "MCP Catalog",
   "oauth-grants.md": "OAuth Grants",
   "data-plane.md": "Data Plane",

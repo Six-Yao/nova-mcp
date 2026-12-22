@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { NOVA_VERSION } from "../src/core/api.js";
+import { BROWSER_SCOPE, NOVA_VERSION } from "../src/core/api.js";
 import type {
   DataResourceDescriptor,
   ManagedMcp,
@@ -244,6 +244,42 @@ test("consent page names the requester without exposing ids or scopes", () => {
   assert.doesNotMatch(text, /nju-academic:read/);
   assert.doesNotMatch(text, /nova_client_test/);
   assert.doesNotMatch(html, /type="checkbox"/);
+});
+
+test("browser risk is acknowledged once at install and consent without a login page", () => {
+  const browserMcp: ManagedMcp = {
+    ...mcp,
+    id: "88888888-8888-4888-8888-888888888888",
+    slug: "browser",
+    name: "Browser",
+    allowedScopes: [BROWSER_SCOPE],
+  };
+  const dashboard = renderDashboard({
+    user: { user, njuSessionActive: true },
+    installations: [],
+    availableMcps: [browserMcp],
+    agents: [agent],
+    clients: [],
+  });
+  assert.match(dashboard, /无需逐次确认/);
+  assert.match(dashboard, /name="risk_ack"/);
+  assert.doesNotMatch(dashboard, /\/dashboard\/browser-login/);
+
+  const consent = renderConsent({
+    user: { user, njuSessionActive: true },
+    client,
+    params: {
+      client_id: client.clientId,
+      redirect_uri: client.redirectUris[0]!,
+      response_type: "code",
+      scope: BROWSER_SCOPE,
+      code_challenge: "a".repeat(43),
+      code_challenge_method: "S256",
+    },
+  });
+  assert.match(consent, /无需逐次确认/);
+  assert.match(consent, /name="risk_ack"/);
+  assert.doesNotMatch(consent, /\/dashboard\/browser-login/);
 });
 
 test("docs overview links the task-oriented pages", () => {

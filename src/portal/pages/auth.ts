@@ -1,4 +1,9 @@
-import { escapeHtml, type OAuthClient } from "../../core/api.js";
+import {
+  BROWSER_SCOPE,
+  escapeHtml,
+  parseScopes,
+  type OAuthClient,
+} from "../../core/api.js";
 import { notice } from "../components.js";
 import { heroMark, layout, type PageUser } from "../layout.js";
 
@@ -40,6 +45,7 @@ export interface ConsentPageInput {
 }
 
 export function renderConsent(input: ConsentPageInput): string {
+  const browserRisk = parseScopes(input.params.scope).includes(BROWSER_SCOPE);
   const hidden = Object.entries(input.params)
     .map(
       ([key, value]) =>
@@ -61,6 +67,12 @@ export function renderConsent(input: ConsentPageInput): string {
       <p class="field-note">用于在控制台区分同名客户端、设备或工作区。</p>
     </div>
     <p class="muted small">授权后，该客户端只能使用你已安装的 MCP。你可以随时在控制台撤销授权。</p>
+    ${
+      browserRisk
+        ? `${notice("该客户端正在申请浏览器交互能力。授权期间，它的浏览器提供者可在无需逐次确认的情况下使用你的南大登录态访问公网 CAS 站点，并可操作网页、提交表单或修改网站数据。请只授权你信任的客户端。", "warn")}
+    <label style="display:flex;gap:10px;align-items:flex-start"><input type="checkbox" name="risk_ack" value="1" required> 我理解该 MCP 可在无需逐次确认的情况下复用我的南大登录态并修改网站数据。</label>`
+        : ""
+    }
     <div class="consent-actions">
       <button type="submit" name="decision" value="allow">允许授权</button>
       <button type="submit" name="decision" value="deny" class="secondary">取消</button>

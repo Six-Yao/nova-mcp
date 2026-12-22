@@ -50,6 +50,9 @@ test("logout revokes NJU, Agent, OAuth and managed MCP state", async () => {
       check: async () => {
         throw new Error("unused");
       },
+      issueServiceTicket: async () => {
+        throw new Error("unused");
+      },
     },
     keyRing,
     clock,
@@ -98,6 +101,9 @@ test("single OAuth client revocation clears its managed MCP state", async () => 
       check: async () => {
         throw new Error("unused");
       },
+      issueServiceTicket: async () => {
+        throw new Error("unused");
+      },
     },
     keyRing,
     clock,
@@ -120,4 +126,53 @@ test("single OAuth client revocation clears its managed MCP state", async () => 
     `managed:${user.id}:nova_client_test`,
     `oauth:${user.id}:nova_client_test`,
   ]);
+});
+
+test("uninstalling an MCP clears its managed session state", async () => {
+  const calls: string[] = [];
+  const managedMcp = {
+    id: installation.managedMcpId,
+    slug: "calendar",
+    allowedScopes: ["nju-academic:read"],
+  };
+  const store = {
+    getManagedMcpBySlug: async () => managedMcp,
+    getInstallation: async () => ({ ...installation, id: "installation-1" }),
+    revokeInstallation: async (id: string) => {
+      calls.push(`installation:${id}`);
+    },
+    deleteManagedSessionsForPrincipal: async () => undefined,
+    deleteCacheForUser: async () => undefined,
+  } as unknown as Store;
+  const sessions = new SessionService({
+    store,
+    cas: {
+      login: async () => {
+        throw new Error("unused");
+      },
+      check: async () => {
+        throw new Error("unused");
+      },
+      issueServiceTicket: async () => {
+        throw new Error("unused");
+      },
+    },
+    keyRing,
+    clock,
+    logger: createSilentLogger(),
+    assertionIssuer: "https://nova.example",
+    assertionTtlSeconds: 300,
+    dataTokenTtlSeconds: 90,
+    agentSessionTtlSeconds: 3600,
+  });
+
+  assert.equal(
+    await sessions.uninstallManagedMcp({
+      userId: user.id,
+      principal: { kind: "oauth_client", id: "nova_client_test" },
+      slug: "calendar",
+    }),
+    true,
+  );
+  assert.deepEqual(calls, ["installation:installation-1"]);
 });

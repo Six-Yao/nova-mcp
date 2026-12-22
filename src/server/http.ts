@@ -2,12 +2,14 @@ import { randomUUID } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import {
   AppError,
+  BROWSER_SCOPE,
   NOVA_VERSION,
   applySecurityHeaders,
   asAppError,
   bearerToken,
   headerValue,
   isSameOriginRequest,
+  parseScopes,
   parseCookies,
   publicJwk,
   readForm,
@@ -48,7 +50,12 @@ import {
   renderLogin,
   type PageUser,
 } from "../portal/api.js";
-import { McpTools, ManagedMcpProxy, toolError, type McpToolContext } from "../mcp/api.js";
+import {
+  McpTools,
+  ManagedMcpProxy,
+  toolError,
+  type McpToolContext,
+} from "../mcp/api.js";
 import type { DataPlane } from "../data/api.js";
 
 const PORTAL_COOKIE = "nova_portal";
@@ -589,16 +596,17 @@ async function sendDashboard(
   );
 }
 
-async function browserWriteUser(
+async function dashboardWriteUser(
   options: ServerOptions,
   request: IncomingMessage,
   response: ServerResponse,
+  returnTo = "/dashboard",
 ): Promise<PageUser | null> {
   const current = await currentBrowser(options, request);
   if (!current || !current.page.njuSessionActive) {
     redirect(
       response,
-      `/login?returnTo=${encodeURIComponent("/dashboard")}`,
+      `/login?returnTo=${encodeURIComponent(returnTo)}`,
     );
     return null;
   }
@@ -613,7 +621,7 @@ async function handleDashboardInstall(
   if (!isSameOriginRequest(request, options.config.publicBaseUrl.origin)) {
     throw new AppError("ACCESS_DENIED", "跨站安装请求已拒绝。");
   }
-  const user = await browserWriteUser(options, request, response);
+  const user = await dashboardWriteUser(options, request, response);
   if (!user) return;
   try {
     const form = await readForm(request);
@@ -631,11 +639,21 @@ async function handleDashboardInstall(
       );
       scopes = mcp.allowedScopes.filter((scope) => granted.has(scope));
     }
+    if (
+      scopes.includes(BROWSER_SCOPE) &&
+      form.get("risk_ack") !== "1"
+    ) {
+      throw new AppError(
+        "ACCESS_DENIED",
+        "安装浏览器 MCP 前必须确认高风险说明。",
+      );
+    }
     await options.sessions.installManagedMcp({
       userId: user.user.id,
       principal,
       slug,
       scopes,
+      ...(form.get("risk_ack") === "1" ? { riskAcknowledged: true } : {}),
     });
     redirect(response, "/dashboard?ok=installed#installed");
   } catch (error) {
@@ -655,7 +673,7 @@ async function handleDashboardUninstall(
   if (!isSameOriginRequest(request, options.config.publicBaseUrl.origin)) {
     throw new AppError("ACCESS_DENIED", "跨站卸载请求已拒绝。");
   }
-  const user = await browserWriteUser(options, request, response);
+  const user = await dashboardWriteUser(options, request, response);
   if (!user) return;
   try {
     const form = await readForm(request);
@@ -697,6 +715,7 @@ async function handleAuthorize(
   };
   let decision: string | null = null;
   let deviceLabel: string | null = null;
+  let riskAcknowledged = false;
   if (method === "GET") {
     values = {
       client_id: url.searchParams.get("client_id"),
@@ -714,6 +733,7 @@ async function handleAuthorize(
     const form = await readForm(request);
     decision = form.get("decision");
     deviceLabel = form.get("device_label");
+    riskAcknowledged = form.get("risk_ack") === "1";
     values = {
       client_id: form.get("client_id"),
       redirect_uri: form.get("redirect_uri"),
@@ -783,6 +803,30 @@ async function handleAuthorize(
     target.searchParams.set("error", "access_denied");
     if (authorize.state) target.searchParams.set("state", authorize.state);
     redirect(response, target.toString());
+    return;
+  }
+  if (
+    parseScopes(authorize.scope).includes(BROWSER_SCOPE) &&
+    !riskAcknowledged
+  ) {
+    sendHtml(
+      response,
+      400,
+      renderConsent({
+        user: current.page,
+        client,
+        params: {
+          client_id: authorize.clientId,
+          redirect_uri: authorize.redirectUri,
+          response_type: authorize.responseType,
+          scope: authorize.scope,
+          ...(authorize.state ? { state: authorize.state } : {}),
+          code_challenge: authorize.codeChallenge,
+          code_challenge_method: authorize.codeChallengeMethod,
+        },
+        error: "授权浏览器能力前必须确认高风险说明。",
+      }),
+    );
     return;
   }
   const result = await options.oauth.authorize({

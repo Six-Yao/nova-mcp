@@ -3,6 +3,22 @@ export type AgentId = string;
 export type ManagedMcpId = string;
 export type InstallationId = string;
 export type PrincipalKind = "agent" | "oauth_client";
+export const BROWSER_SCOPE = "nova-browser:interact";
+export const BROWSER_LOGIN_HANDOFF_TOOL = "nova_browser_login_handoff";
+
+export type BrowserLoginStatus = "completed" | "requires_human";
+
+export interface BrowserLoginMarker {
+  version: 1;
+  sessionId: string;
+  serviceUrl: string;
+  origin: string;
+}
+
+export interface BrowserLoginOutcome {
+  status: BrowserLoginStatus;
+  reason?: string;
+}
 
 export interface NjuIdentity {
   [attribute: string]: string[];

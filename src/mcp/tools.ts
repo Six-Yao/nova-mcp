@@ -1,10 +1,13 @@
 import {
   AppError,
+  BROWSER_LOGIN_HANDOFF_TOOL,
   type AuthContext,
+  type BrowserLoginOutcome,
   type IdentityAssertion,
   type Logger,
 } from "../core/api.js";
 import type { SessionService } from "../auth/api.js";
+import type { BrowserLoginService } from "./browserLogin.js";
 import {
   HttpManagedMcpToolInvoker,
   type ManagedMcpToolInvoker,
@@ -33,6 +36,7 @@ export interface OAuthScopeLookup {
 
 export interface McpToolsOptions {
   oauthScopes?: OAuthScopeLookup;
+  browserLogin?: BrowserLoginService;
   createInvoker?: (auth: AuthContext) => ManagedMcpToolInvoker;
 }
 
@@ -94,7 +98,7 @@ const TOOLS: McpToolDefinition[] = [
   {
     name: "nova_install_mcp",
     description:
-      "为当前 Agent 或 OAuth 客户端安装受管 MCP，并授予允许范围内的数据能力。",
+      "为当前 Agent 或 OAuth 客户端安装受管 MCP，并授予允许范围内的数据能力；浏览器 MCP 必须由用户在门户确认高风险说明后安装。",
     inputSchema: {
       type: "object",
       properties: {
@@ -133,7 +137,7 @@ const TOOLS: McpToolDefinition[] = [
   {
     name: "nova_call_mcp_tool",
     description:
-      "在当前安装和授权范围内调用受管 MCP 的工具，并透传工具结果。",
+      "在当前安装和授权范围内调用受管 MCP 的工具。遇到浏览器登录请求时，Nova 自动复检授权并完成南大登录握手；completed 表示控制权已回到子 MCP，应继续原操作，requires_human 时向用户转达 reason。不向 Agent 透传票据或登录地址。",
     inputSchema: {
       type: "object",
       properties: {
@@ -346,7 +350,15 @@ export class McpTools {
     auth: AuthContext,
   ): Promise<McpToolResult> {
     const slug = stringArg(args, "slug", 64);
-    const tools = await this.invoker(auth).listTools(slug);
+    const listed = await this.invoker(auth).listTools(slug);
+    const tools = listed.filter(
+      (tool) =>
+        !(
+          tool &&
+          typeof tool === "object" &&
+          (tool as { name?: unknown }).name === BROWSER_LOGIN_HANDOFF_TOOL
+        ),
+    );
     return textResult({ slug, tools });
   }
 
@@ -357,7 +369,32 @@ export class McpTools {
     const slug = stringArg(args, "slug", 64);
     const tool = stringArg(args, "tool", 128);
     const toolArgs = objectArg(args, "arguments");
-    return this.invoker(auth).callTool(slug, tool, toolArgs);
+    if (tool === BROWSER_LOGIN_HANDOFF_TOOL) {
+      throw new AppError(
+        "ACCESS_DENIED",
+        "该握手工具只能由 Nova 在受管 MCP 返回登录标记后调用。",
+      );
+    }
+    const result = await this.invoker(auth).callTool(slug, tool, toolArgs);
+    const reserved =
+      result.structuredContent &&
+      Object.prototype.hasOwnProperty.call(
+        result.structuredContent,
+        "novaBrowserLogin",
+      );
+    if (!reserved) return result;
+    if (!this.options.browserLogin) {
+      throw new AppError("INVALID_INPUT", "浏览器登录能力未启用。");
+    }
+    const outcome = await this.options.browserLogin.handleProviderResult(
+      auth,
+      slug,
+      result,
+    );
+    if (!outcome) {
+      throw new AppError("INVALID_INPUT", "浏览器登录请求标记无效。");
+    }
+    return textResult(browserLoginToolView(slug, outcome));
   }
 
   private invoker(auth: AuthContext): ManagedMcpToolInvoker {
@@ -412,6 +449,17 @@ export class McpTools {
     );
     return textResult(assertion);
   }
+}
+
+function browserLoginToolView(
+  slug: string,
+  outcome: BrowserLoginOutcome,
+): Record<string, unknown> {
+  return {
+    status: outcome.status,
+    mcp: slug,
+    ...(outcome.reason ? { reason: outcome.reason } : {}),
+  };
 }
 
 export function toolError(error: unknown): McpToolResult {

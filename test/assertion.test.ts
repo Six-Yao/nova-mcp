@@ -50,6 +50,9 @@ function service(overrides: {
       check: async () => {
         throw new Error("unused");
       },
+      issueServiceTicket: async () => {
+        throw new Error("unused");
+      },
     },
     keyRing,
     clock,

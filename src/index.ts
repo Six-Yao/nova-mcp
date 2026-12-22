@@ -1,5 +1,6 @@
 import {
   AppError,
+  BROWSER_SCOPE,
   createLogger,
   isValidScope,
   loadConfig,
@@ -20,7 +21,11 @@ import {
 } from "./auth/api.js";
 import { OAuthService } from "./oauth/api.js";
 import { PortalCookieCodec } from "./portal/api.js";
-import { ManagedMcpProxy, McpTools } from "./mcp/api.js";
+import {
+  BrowserLoginService,
+  ManagedMcpProxy,
+  McpTools,
+} from "./mcp/api.js";
 import {
   AcademicAdapter,
   DataPlane,
@@ -38,6 +43,7 @@ function buildServices(config: AppConfig, store: Store, logger: Logger) {
     timeoutMs: config.cas.timeoutMs,
     logger,
   });
+  const browserEnabled = Boolean(config.browser);
   let oauth: OAuthService;
   const sessions = new SessionService({
     store,
@@ -54,6 +60,13 @@ function buildServices(config: AppConfig, store: Store, logger: Logger) {
       revokeClient: (userId, clientId) => oauth.revokeClient(userId, clientId),
     },
   });
+  const browserLogin = config.browser
+    ? new BrowserLoginService({
+        sessions,
+        logger,
+        handoffTimeoutMs: config.browser.handoffTimeoutMs,
+      })
+    : null;
   const sessionAccess = new AuthenticatedSessionAccess({
     store,
     keyRing: config.keyRing,
@@ -85,7 +98,10 @@ function buildServices(config: AppConfig, store: Store, logger: Logger) {
     accessTokenTtlSeconds: config.oauthAccessTokenTtlSeconds,
     refreshTokenTtlSeconds: config.oauthRefreshTokenTtlSeconds,
     codeTtlSeconds: config.oauthCodeTtlSeconds,
-    supportedScopes: registry.scopes(),
+    supportedScopes: [
+      ...registry.scopes(),
+      ...(browserEnabled ? [BROWSER_SCOPE] : []),
+    ],
   });
   const data = new DataPlane({
     store,
@@ -115,7 +131,10 @@ function buildServices(config: AppConfig, store: Store, logger: Logger) {
       sessions,
       oauth,
       portalCookie: new PortalCookieCodec(config.keyRing.cookieHmac, clock),
-      tools: new McpTools(sessions, logger, { oauthScopes: oauth }),
+      tools: new McpTools(sessions, logger, {
+        oauthScopes: oauth,
+        ...(browserLogin ? { browserLogin } : {}),
+      }),
       proxy: new ManagedMcpProxy({
         store,
         sessions,

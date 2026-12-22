@@ -7,7 +7,10 @@ import {
   encryptSecret,
   type StoredNjuSession,
 } from "../src/core/api.js";
-import { KeepaliveService, type CasClient } from "../src/auth/api.js";
+import {
+  KeepaliveService,
+  type CasClient,
+} from "../src/auth/api.js";
 import type { Store } from "../src/persistence/api.js";
 import { njuSession } from "./helpers.js";
 
@@ -43,6 +46,9 @@ function service(check: CasClient["check"], overrides: {
       throw new Error("unused");
     },
     check,
+    issueServiceTicket: async () => {
+      throw new Error("unused");
+    },
   };
   return new KeepaliveService({
     store,

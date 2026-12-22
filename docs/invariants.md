@@ -1,16 +1,21 @@
 ---
-date: 2026-12-01
+date: 2026-12-16
 status: current
 code:
   - src/core/crypto.ts
   - src/core/config.ts
+  - src/core/browserLogin.ts
+  - src/core/domain.ts
   - src/core/http.ts
+  - src/auth/cas.ts
   - src/auth/sessionService.ts
   - src/auth/sessionAccess.ts
   - src/oauth/service.ts
   - src/portal/cookie.ts
+  - src/mcp/browserLogin.ts
   - src/mcp/proxy.ts
   - src/mcp/invoker.ts
+  - src/mcp/tools.ts
   - src/data/plane.ts
   - src/persistence/store.ts
   - src/server/http.ts
@@ -88,6 +93,37 @@ code:
    新签发的短期断言与 data token；客户端 Authorization、Cookie、`Mcp-Session-Id`
    不转发给子 MCP。
 
+## 浏览器能力
+
+1. CASTGC 只留在 Nova 进程内用于 CAS 交互；不进入断言、MCP 参数、数据库、日志、
+   门户或任何子 MCP。
+2. 只有受管 MCP 的工具结果返回合法 `novaBrowserLogin` 标记时，Nova 才启动登录
+   代理；该标记只在主 MCP 的通用调用路径生效。Agent 不能直接调用握手工具，也不能
+   把标记当作授权凭证。
+3. 浏览器登录要求受管 MCP 已发布、已安装且允许并有安装 scope
+   `nova-browser:interact`，OAuth 客户端已授权该 scope，身份属性满足，用户存在
+   active 南大会话；含该 scope 的安装只能在门户明确确认风险后完成。
+4. 安装或 OAuth scope 授权是对浏览器 MCP 的一次性高风险委托。运行时不再逐次确认，
+   Nova 不保存待批准请求或批准缓存；只有同一用户、principal、MCP、`sessionId` 和
+   精确 `serviceUrl` 的并发握手可以合并。
+5. 每次自动握手都由 Nova 重新复检安装、授权与南大会话，用 CASTGC 为精确
+   `serviceUrl` 申请
+   一次性 service ticket，只在内存中通过同一受管 MCP 的
+   `nova_browser_login_handoff` 交付。ticket 不落库、不写日志、不进审计，也不返回
+   Agent。最终状态同步放回原 `nova_call_mcp_tool` 结果，不存在登录状态查询工具。
+6. `serviceUrl` 只接受绝对 HTTPS，不含 userinfo、fragment 或已有 ticket，并拒绝
+   回环、私网、链路本地和保留地址字面量。提供者必须执行 DNS、重定向与网络策略，
+   并匹配当前会话的待登录 `serviceUrl`；对 Nova 签发的 `loginUrl` 不再做全等或
+   编码比较，直接导航。仍停留 CAS 时返回 `requires_human`。
+7. 浏览器、Chromium、页面内容与站点 Cookie 由提供者管理。提供者必须按 `sub` 和
+   `agent_id` 隔离 context，禁止共享 Cookie 或 localStorage，禁止向 Agent 返回原始
+   DOM、Cookie、密码或 ticket；页面内容始终是不可信数据。
+8. 退出登录、南大会话失效、卸载、OAuth 或 principal 撤销后，下一次握手必须在常规
+   授权复检处被拒绝；已签发 ticket 仍受 CAS 单次与 service 绑定约束，已建立的站点
+   Cookie 由提供者按会话 TTL 和撤销策略销毁。
+9. Nova 门户不运行或接管浏览器，不显示截图、页面正文或输入字段，也不提供浏览器
+   登录确认页。浏览器能力的高风险说明只在 OAuth 授权和门户安装时确认。
+
 ## 数据面
 
 1. 只有注册在 adapter registry 里的 `namespace` / `resource` 可访问；不接受任意 URL、
@@ -137,6 +173,7 @@ code:
 - 把数据放进身份断言，减少一次回调。
 - 跨用户共享数据缓存，降低取数成本。
 - 开放通用 HTTP 代理，让下游自己拼 URL。
+- 把目标网页 iframe 进 Nova 门户，或让 Agent 传入 Cookie、CASTGC、脚本和任意请求头。
 - 通过修改已应用迁移“修复”旧库，而不是追加迁移或重建。
 
 ## 实现分支检查清单

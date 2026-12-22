@@ -30,6 +30,9 @@ export interface AppConfig {
   workstudy: {
     baseUrl: URL | null;
   } | null;
+  browser: {
+    handoffTimeoutMs: number;
+  } | null;
 }
 
 type Env = Record<string, string | undefined>;
@@ -103,6 +106,19 @@ export function loadConfig(env: Env = process.env): AppConfig {
     env.NOVA_WORKSTUDY_BASE_URL?.trim() || academicBase;
   const assertionTtlSeconds = integer(env, "NOVA_ASSERTION_TTL_SECONDS", 300, 60, 3600);
   const dataTokenTtlSeconds = integer(env, "NOVA_DATA_TOKEN_TTL_SECONDS", 90, 60, 120);
+  const browserEnabled = boolean(env, "NOVA_BROWSER_ENABLED", false);
+  let browser: AppConfig["browser"] = null;
+  if (browserEnabled) {
+    browser = {
+      handoffTimeoutMs: integer(
+        env,
+        "NOVA_BROWSER_HANDOFF_TIMEOUT_MS",
+        35_000,
+        1000,
+        120_000,
+      ),
+    };
+  }
   return {
     listenHost: env.NOVA_LISTEN_HOST?.trim() || "0.0.0.0",
     listenPort: integer(
@@ -174,5 +190,6 @@ export function loadConfig(env: Env = process.env): AppConfig {
           baseUrl: httpUrl(workstudyBase, "NOVA_WORKSTUDY_BASE_URL"),
         }
       : null,
+    browser,
   };
 }

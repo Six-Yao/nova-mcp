@@ -1,5 +1,6 @@
 import {
   AppError,
+  BROWSER_SCOPE,
   decryptSecret,
   encryptSecret,
   hmacToken,
@@ -8,6 +9,7 @@ import {
   randomId,
   randomToken,
   signJwt,
+  validateBrowserServiceUrl,
   type Agent,
   type AuthContext,
   type Clock,
@@ -438,6 +440,10 @@ export class SessionService implements SessionLookup {
     return this.store.getManagedMcpBySlug(slug);
   }
 
+  async getManagedMcpById(id: string): Promise<ManagedMcp | null> {
+    return this.store.getManagedMcpById(id);
+  }
+
   async listInstallations(userId: string) {
     return this.store.listInstallationsForUser(userId);
   }
@@ -467,6 +473,7 @@ export class SessionService implements SessionLookup {
     principal: Principal;
     slug: string;
     scopes: string[];
+    riskAcknowledged?: boolean;
   }): Promise<ManagedMcpInstallation> {
     const mcp = await this.store.getManagedMcpBySlug(input.slug);
     if (!mcp || mcp.status !== "published") {
@@ -477,6 +484,14 @@ export class SessionService implements SessionLookup {
     this.validateScopes(scopes);
     if (!isScopeSubset(scopes, mcp.allowedScopes)) {
       throw new AppError("ACCESS_DENIED", "安装 scope 超出该 MCP 的允许范围。");
+    }
+    if (scopes.includes(BROWSER_SCOPE)) {
+      if (input.riskAcknowledged !== true) {
+        throw new AppError(
+          "ACCESS_DENIED",
+          "浏览器 MCP 只能在门户确认高风险说明后安装。",
+        );
+      }
     }
     if (input.principal.kind === "agent") {
       const agent = await this.store.findAgentById(input.principal.id);
@@ -528,6 +543,68 @@ export class SessionService implements SessionLookup {
 
   async revokeAgentSession(sessionId: string): Promise<void> {
     await this.store.revokeAgentSession(sessionId, this.options.clock.now());
+  }
+
+  async freshContextForPrincipal(input: {
+    userId: string;
+    principal: Principal;
+    scopes: string[];
+  }): Promise<AuthContext> {
+    const user = await this.store.findUserById(input.userId);
+    if (!user) throw new AppError("AUTH_REQUIRED", "用户不存在。");
+    let agent: Agent | null = null;
+    if (input.principal.kind === "agent") {
+      agent = await this.store.findAgentById(input.principal.id);
+      if (!agent || agent.userId !== user.id) {
+        throw new AppError("ACCESS_DENIED", "Agent principal 不属于当前用户。");
+      }
+    } else if (
+      !(await this.store.userHasOAuthClient(user.id, input.principal.id))
+    ) {
+      throw new AppError("ACCESS_DENIED", "OAuth 授权已撤销或失效。");
+    }
+    this.validateScopes(input.scopes);
+    const session = await this.store.requireActiveNjuSession(user.id);
+    return this.context(
+      user,
+      session,
+      input.principal,
+      agent,
+      null,
+      [...input.scopes],
+    );
+  }
+
+  async authorizeBrowserLogin(
+    context: AuthContext,
+    managedMcp: ManagedMcp,
+  ): Promise<{ installation: ManagedMcpInstallation; session: StoredNjuSession }> {
+    const authorized = await this.authorizeManagedMcp(context, managedMcp);
+    if (
+      !managedMcp.allowedScopes.includes(BROWSER_SCOPE) ||
+      !authorized.installation.scopes.includes(BROWSER_SCOPE)
+    ) {
+      throw new AppError(
+        "ACCESS_DENIED",
+        "该 MCP 未获准使用浏览器登录能力。",
+      );
+    }
+    return authorized;
+  }
+
+  async issueBrowserServiceTicket(
+    context: AuthContext,
+    managedMcp: ManagedMcp,
+    serviceUrl: string,
+  ): Promise<{ loginUrl: string }> {
+    validateBrowserServiceUrl(serviceUrl);
+    const { session } = await this.authorizeBrowserLogin(context, managedMcp);
+    const castgc = decryptSecret(
+      this.options.keyRing.castgc,
+      session.castgcEnvelope,
+      session.id,
+    );
+    return this.options.cas.issueServiceTicket(castgc, serviceUrl);
   }
 
   private validateScopes(scopes: string[]): void {
