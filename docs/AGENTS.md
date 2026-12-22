@@ -14,6 +14,7 @@
 | `AGENTS.md` | 本规范 |
 | `architecture.md` | 目标模块、依赖矩阵、能力边界 |
 | `managed-mcp.md` | 受管 MCP 身份与代理契约 |
+| `file-delivery.md` | Box 自动开通、文件交付控制面与清理契约 |
 | `mcp-catalog.md` | 主 MCP 的 MCP 目录、安装、工具发现与调用契约 |
 | `oauth-grants.md` | OAuth 设备备注与单客户端撤销契约 |
 | `data-plane.md` | 南大数据面契约 |
