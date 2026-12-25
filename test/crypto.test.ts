@@ -35,9 +35,15 @@ test("CAS password encryption prefixes 64 random characters", () => {
   assert.throws(() => encryptCasPassword("secret", "short"), /16 bytes/);
 });
 
-test("HKDF derivation is deterministic and purpose-separated", () => {
+test("master keys and HKDF derivations are validated and purpose-separated", () => {
   assert.deepEqual(deriveKey(masterKey, "a"), deriveKey(masterKey, "a"));
   assert.notDeepEqual(deriveKey(masterKey, "a"), deriveKey(masterKey, "b"));
+
+  const base64 = Buffer.alloc(32, 9).toString("base64");
+  assert.equal(parseMasterKey(base64).length, 32);
+  const hex = Buffer.alloc(32, 9).toString("hex");
+  assert.deepEqual(parseMasterKey(hex), Buffer.alloc(32, 9));
+  assert.throws(() => parseMasterKey("short"));
 });
 
 test("Ed25519 JWT signs, verifies and enforces audience", () => {
@@ -76,8 +82,13 @@ test("AES-256-GCM binds ciphertext to associated data", () => {
   const envelope = encryptSecret(keyRing.castgc, "CASTGC-secret", "session-1");
   assert.equal(decryptSecret(keyRing.castgc, envelope, "session-1"), "CASTGC-secret");
   assert.throws(() => decryptSecret(keyRing.castgc, envelope, "session-2"));
-  const tampered = envelope.slice(0, -2) + "AA";
-  assert.throws(() => decryptSecret(keyRing.castgc, tampered, "session-1"));
+  const parts = envelope.split(".");
+  const tag = Buffer.from(parts[2]!, "base64url");
+  tag[0] = tag[0]! ^ 1;
+  parts[2] = tag.toString("base64url");
+  assert.throws(() =>
+    decryptSecret(keyRing.castgc, parts.join("."), "session-1"),
+  );
 });
 
 test("PKCE S256 matches RFC 7636 vector", () => {
@@ -85,12 +96,4 @@ test("PKCE S256 matches RFC 7636 vector", () => {
     pkceChallenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"),
     "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
   );
-});
-
-test("master key accepts base64 and rejects short values", () => {
-  const base64 = Buffer.alloc(32, 9).toString("base64");
-  assert.equal(parseMasterKey(base64).length, 32);
-  const hex = Buffer.alloc(32, 9).toString("hex");
-  assert.deepEqual(parseMasterKey(hex), Buffer.alloc(32, 9));
-  assert.throws(() => parseMasterKey("short"));
 });
