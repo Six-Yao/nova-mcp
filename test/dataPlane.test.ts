@@ -246,16 +246,14 @@ test("data rejects unknown params, resources and revoked installations", async (
   );
 });
 
-test("identity or data tokens cannot cross audiences", async () => {
+test("data rejects wrong-audience and expired tokens", async () => {
   const { data } = plane();
   const wrong = token().replace(/\.[^.]+\./, ".AAAA.");
   await assert.rejects(
     () => data.discover(wrong),
     (error: unknown) => error instanceof AppError && error.code === "AUTH_REQUIRED",
   );
-});
 
-test("data rejects an expired token", async () => {
   const now = Math.floor(clock.now().getTime() / 1000);
   await assert.rejects(
     () => plane().data.discover(token({ expiresAt: now - 60 })),

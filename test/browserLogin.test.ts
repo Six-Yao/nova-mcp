@@ -343,7 +343,7 @@ test("browser login configuration only carries the handoff timeout", () => {
   assert.equal(defaults.browser?.handoffTimeoutMs, 35_000);
 });
 
-test("CAS issues a ticket bound to the exact service URL", async () => {
+test("CAS issues tickets bound to the exact submitted service URL", async () => {
   const requests: Array<{ url: URL; cookie: string | null }> = [];
   const fetchImpl: typeof fetch = async (input, init) => {
     const url = new URL(input instanceof URL ? input.toString() : input);
@@ -368,18 +368,16 @@ test("CAS issues a ticket bound to the exact service URL", async () => {
   assert.equal(issued.loginUrl, `${serviceUrl}&ticket=ST-1`);
   assert.equal(requests[0]?.url.searchParams.get("service"), serviceUrl);
   assert.match(requests[0]?.cookie ?? "", /CASTGC=TGT-test/);
-});
 
-test("CAS preserves the submitted service URL spelling in the login handoff", async () => {
   const service = "https://ehall.nju.edu.cn";
-  const requests: URL[] = [];
-  const cas = new NjuCasClient({
+  const rawRequests: URL[] = [];
+  const rawCas = new NjuCasClient({
     baseUrl: new URL("https://authserver.nju.edu.cn"),
     serviceUrl: "https://authserver.nju.edu.cn/authserver/a",
     timeoutMs: 1_000,
     logger: createSilentLogger(),
     fetch: async (input) => {
-      requests.push(new URL(input instanceof URL ? input.toString() : input));
+      rawRequests.push(new URL(input instanceof URL ? input.toString() : input));
       return new Response(null, {
         status: 302,
         headers: {
@@ -389,9 +387,9 @@ test("CAS preserves the submitted service URL spelling in the login handoff", as
     },
   });
 
-  const issued = await cas.issueServiceTicket("TGT-test", service);
-  assert.equal(issued.loginUrl, "https://ehall.nju.edu.cn?ticket=ST-1");
-  assert.equal(requests[0]?.searchParams.get("service"), service);
+  const rawIssued = await rawCas.issueServiceTicket("TGT-test", service);
+  assert.equal(rawIssued.loginUrl, "https://ehall.nju.edu.cn?ticket=ST-1");
+  assert.equal(rawRequests[0]?.searchParams.get("service"), service);
 });
 
 test("SessionService requires risk acknowledgement for browser-scoped installations", async () => {
@@ -503,7 +501,7 @@ test("provider marker completes the handoff synchronously without confirmation",
   assert.equal(renderedLogs.includes("ST-secret"), false);
 });
 
-test("sequential identical logins issue new tickets without an approval cache", async () => {
+test("handoff reuse is limited to identical in-flight logins", async () => {
   const fixture = handoffFixture();
   const first = await fixture.service.handleProviderResult(
     agentContext(),
@@ -520,74 +518,70 @@ test("sequential identical logins issue new tickets without an approval cache", 
   assert.deepEqual(second, { status: "completed" });
   assert.equal(fixture.calls.tickets.length, 2);
   assert.equal(fixture.calls.handoffs.length, 2);
-});
 
-test("only identical in-flight handoffs are coalesced", async () => {
   const gate = deferred<McpToolResult>();
-  const fixture = handoffFixture({
+  const concurrent = handoffFixture({
     handoff: async () => gate.promise,
   });
-  const first = fixture.service.handleProviderResult(
+  const inFlightFirst = concurrent.service.handleProviderResult(
     agentContext(),
     "browser",
     markerResult(),
   );
-  const second = fixture.service.handleProviderResult(
+  const inFlightSecond = concurrent.service.handleProviderResult(
     agentContext(),
     "browser",
     markerResult(),
   );
-  await waitUntil(() => fixture.calls.handoffs.length === 1);
-  assert.equal(fixture.calls.tickets.length, 1);
-  assert.equal(fixture.calls.authorize, 2);
+  await waitUntil(() => concurrent.calls.handoffs.length === 1);
+  assert.equal(concurrent.calls.tickets.length, 1);
+  assert.equal(concurrent.calls.authorize, 2);
 
   gate.resolve({
     content: [{ type: "text", text: "done" }],
     structuredContent: { status: "completed" },
   });
-  assert.deepEqual(await first, { status: "completed" });
-  assert.deepEqual(await second, { status: "completed" });
-  assert.equal(fixture.calls.handoffs.length, 1);
+  assert.deepEqual(await inFlightFirst, { status: "completed" });
+  assert.deepEqual(await inFlightSecond, { status: "completed" });
+  assert.equal(concurrent.calls.handoffs.length, 1);
 
-  fixture.setHandoff({
+  concurrent.setHandoff({
     content: [{ type: "text", text: "done again" }],
     structuredContent: { status: "completed" },
   });
-  await fixture.service.handleProviderResult(
+  await concurrent.service.handleProviderResult(
     agentContext(),
     "browser",
     markerResult(),
   );
-  assert.equal(fixture.calls.handoffs.length, 2);
-});
+  assert.equal(concurrent.calls.handoffs.length, 2);
 
-test("different browser sessions and service targets do not share handoffs", async () => {
-  const fixture = handoffFixture();
+  const isolated = handoffFixture();
   const otherService = "https://other.nju.edu.cn/callback";
   await Promise.all([
-    fixture.service.handleProviderResult(
+    isolated.service.handleProviderResult(
       agentContext(),
       "browser",
       markerResult(),
     ),
-    fixture.service.handleProviderResult(
+    isolated.service.handleProviderResult(
       agentContext(),
       "browser",
       markerResult({ sessionId: "browser-session-2" }),
     ),
-    fixture.service.handleProviderResult(
+    isolated.service.handleProviderResult(
       agentContext(),
       "browser",
       markerResult({ serviceUrl: otherService }),
     ),
   ]);
 
-  assert.deepEqual(fixture.calls.tickets.sort(), [
+  assert.deepEqual(isolated.calls.tickets.sort(), [
     otherService,
     serviceUrl,
     serviceUrl,
   ].sort());
-  assert.equal(fixture.calls.handoffs.length, 3);
+  assert.equal(isolated.calls.handoffs.length, 3);
 });
 
 test("requires_human reasons are sanitized and upstream failures stay stable", async () => {

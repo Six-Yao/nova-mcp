@@ -149,6 +149,20 @@ test("grades paginate and normalize ehall rows", async () => {
       request.path.includes("/changeAppRole/cjcx/10000000000000001.do"),
     ),
   );
+
+  const empty = academicAdapter(async (input) => {
+    const path = pathOf(input);
+    if (path.endsWith("/index.do")) return new Response("<html></html>");
+    if (path.includes("/changeAppRole/cjcx/")) return new Response("{}");
+    if (path.endsWith("/cxxscjd.do")) {
+      return json({
+        code: "0",
+        datas: { cxxscjd: { totalSize: 0, rows: [] } },
+      });
+    }
+    throw new Error(`unexpected request: ${path}`);
+  });
+  assert.deepEqual(await empty.read(readContext("grades")), { grades: [] });
 });
 
 test("warnings normalize terms, review and progress", async () => {
@@ -257,6 +271,34 @@ test("warnings normalize terms, review and progress", async () => {
   assert.equal(roleBodies.length, 1);
   assert.equal(roleBodies[0]?.get("appName"), "xyyj");
   assert.equal(roleBodies[0]?.get("roleId"), "10000000000000002");
+
+  const empty = academicAdapter(async (input) => {
+    const path = pathOf(input);
+    if (path.endsWith("/index.do")) return new Response("<html></html>");
+    if (path.endsWith("/setJwCommonAppRole.do")) return json({ code: "0" });
+    for (const endpoint of ["cxxsyjpcjg", "cxxyyjjsjg", "cxlbxssj"]) {
+      if (path.endsWith(`/${endpoint}.do`)) {
+        return json({
+          code: "0",
+          datas: { [endpoint]: { totalSize: 0, rows: [] } },
+        });
+      }
+    }
+    throw new Error(`unexpected request: ${path}`);
+  });
+  assert.deepEqual(await empty.read(readContext("warnings")), {
+    terms: [],
+    review: {
+      programName: "",
+      conclusion: "",
+      message: "",
+      completedCredits: 0,
+      requiredCredits: 0,
+      completedRequiredCredits: 0,
+      missingRequiredCredits: 0,
+    },
+    progress: [],
+  });
 });
 
 test("program detail accepts an explicit program id", async () => {
@@ -515,50 +557,6 @@ test("program without a parameter refuses an ambiguous match", async () => {
   );
 });
 
-test("empty grades and warnings return stable empty shapes", async () => {
-  const grades = academicAdapter(async (input) => {
-    const path = pathOf(input);
-    if (path.endsWith("/index.do")) return new Response("<html></html>");
-    if (path.includes("/changeAppRole/cjcx/")) return new Response("{}");
-    if (path.endsWith("/cxxscjd.do")) {
-      return json({
-        code: "0",
-        datas: { cxxscjd: { totalSize: 0, rows: [] } },
-      });
-    }
-    throw new Error(`unexpected request: ${path}`);
-  });
-  assert.deepEqual(await grades.read(readContext("grades")), { grades: [] });
-
-  const warnings = academicAdapter(async (input) => {
-    const path = pathOf(input);
-    if (path.endsWith("/index.do")) return new Response("<html></html>");
-    if (path.endsWith("/setJwCommonAppRole.do")) return json({ code: "0" });
-    for (const endpoint of ["cxxsyjpcjg", "cxxyyjjsjg", "cxlbxssj"]) {
-      if (path.endsWith(`/${endpoint}.do`)) {
-        return json({
-          code: "0",
-          datas: { [endpoint]: { totalSize: 0, rows: [] } },
-        });
-      }
-    }
-    throw new Error(`unexpected request: ${path}`);
-  });
-  assert.deepEqual(await warnings.read(readContext("warnings")), {
-    terms: [],
-    review: {
-      programName: "",
-      conclusion: "",
-      message: "",
-      completedCredits: 0,
-      requiredCredits: 0,
-      completedRequiredCredits: 0,
-      missingRequiredCredits: 0,
-    },
-    progress: [],
-  });
-});
-
 test("workstudy uses the session user and normalizes all resources", async () => {
   const requests: Array<{ path: string; body: URLSearchParams }> = [];
   const adapter = new WorkstudyAdapter({
@@ -749,10 +747,8 @@ test("workstudy uses the session user and normalizes all resources", async () =>
   assert.equal(salaryRequest?.body.get("SQBH"), "apply-1");
   assert.equal(salaryRequest?.body.get("SGBH"), "placement-1");
   assert.equal(salaryRequest?.body.get("GWDM"), "job-1");
-});
 
-test("empty workstudy resources return empty arrays", async () => {
-  const adapter = new WorkstudyAdapter({
+  const empty = new WorkstudyAdapter({
     baseUrl: new URL("https://ehall.example"),
     sessions: sessions(async (input) => {
       const path = pathOf(input);
@@ -776,11 +772,11 @@ test("empty workstudy resources return empty arrays", async () => {
       throw new Error(`unexpected request: ${path}`);
     }),
   });
-  assert.deepEqual(await adapter.read(readContext("opportunities")), { jobs: [] });
-  assert.deepEqual(await adapter.read(readContext("applications")), {
+  assert.deepEqual(await empty.read(readContext("opportunities")), { jobs: [] });
+  assert.deepEqual(await empty.read(readContext("applications")), {
     applications: [],
   });
-  assert.deepEqual(await adapter.read(readContext("placements")), {
+  assert.deepEqual(await empty.read(readContext("placements")), {
     placements: [],
   });
 });

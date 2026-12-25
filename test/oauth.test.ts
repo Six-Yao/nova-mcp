@@ -337,13 +337,11 @@ test("OAuth rejects wrong PKCE verifier and consumes the code", async () => {
   );
 });
 
-test("redirect URIs require HTTPS except loopback", () => {
+test("OAuth enforces redirect URI policy and registered grant types", async () => {
   assert.equal(validateRedirectUri("http://localhost:3000/cb").hostname, "localhost");
   assert.throws(() => validateRedirectUri("http://example.com/cb"));
   assert.throws(() => validateRedirectUri("https://example.com/cb#fragment"));
-});
 
-test("OAuth enforces the registered authorization code grant", async () => {
   const store = new MemoryOAuthStore();
   const oauth = service(store);
   const registered = await oauth.registerClient({

@@ -10,57 +10,20 @@ function request(headers: Record<string, string>): IncomingMessage {
   return fakeIncoming("POST", "/login", headers) as unknown as IncomingMessage;
 }
 
-test("accepts same-origin form posts", () => {
-  assert.equal(
-    isSameOriginRequest(
-      request({ origin: publicOrigin, "sec-fetch-site": "same-origin" }),
-      publicOrigin,
-    ),
-    true,
-  );
+test("allows trusted same-origin and non-browser requests", () => {
+  const accepted: Array<Record<string, string>> = [
+    { origin: publicOrigin, "sec-fetch-site": "same-origin" },
+    { origin: publicOrigin, "sec-fetch-site": "same-site" },
+    { origin: `${publicOrigin}:443`, "sec-fetch-site": "same-origin" },
+    {},
+  ];
+
+  for (const headers of accepted) {
+    assert.equal(isSameOriginRequest(request(headers), publicOrigin), true);
+  }
 });
 
-test("accepts same-site form posts", () => {
-  assert.equal(
-    isSameOriginRequest(
-      request({ origin: publicOrigin, "sec-fetch-site": "same-site" }),
-      publicOrigin,
-    ),
-    true,
-  );
-});
-
-test("normalizes an explicit default port", () => {
-  assert.equal(
-    isSameOriginRequest(
-      request({ origin: `${publicOrigin}:443`, "sec-fetch-site": "same-origin" }),
-      publicOrigin,
-    ),
-    true,
-  );
-});
-
-test("rejects cross-site form posts", () => {
-  assert.equal(
-    isSameOriginRequest(
-      request({ origin: publicOrigin, "sec-fetch-site": "cross-site" }),
-      publicOrigin,
-    ),
-    false,
-  );
-});
-
-test("rejects a mismatched origin", () => {
-  assert.equal(
-    isSameOriginRequest(
-      request({ origin: "https://attacker.example", "sec-fetch-site": "same-origin" }),
-      publicOrigin,
-    ),
-    false,
-  );
-});
-
-test("accepts an opaque same-origin form post", () => {
+test("uses fetch metadata to decide opaque-origin requests", () => {
   assert.equal(
     isSameOriginRequest(
       request({ origin: "null", "sec-fetch-site": "same-origin" }),
@@ -68,9 +31,6 @@ test("accepts an opaque same-origin form post", () => {
     ),
     true,
   );
-});
-
-test("rejects an opaque cross-site form post", () => {
   assert.equal(
     isSameOriginRequest(
       request({ origin: "null", "sec-fetch-site": "cross-site" }),
@@ -78,25 +38,20 @@ test("rejects an opaque cross-site form post", () => {
     ),
     false,
   );
-});
-
-test("rejects an opaque origin without fetch metadata", () => {
   assert.equal(
     isSameOriginRequest(request({ origin: "null" }), publicOrigin),
     false,
   );
 });
 
-test("rejects an invalid origin", () => {
-  assert.equal(
-    isSameOriginRequest(
-      request({ origin: "not a url", "sec-fetch-site": "same-origin" }),
-      publicOrigin,
-    ),
-    false,
-  );
-});
+test("rejects cross-site, mismatched and invalid origins", () => {
+  const rejected: Array<Record<string, string>> = [
+    { origin: publicOrigin, "sec-fetch-site": "cross-site" },
+    { origin: "https://attacker.example", "sec-fetch-site": "same-origin" },
+    { origin: "not a url", "sec-fetch-site": "same-origin" },
+  ];
 
-test("allows non-browser clients without origin headers", () => {
-  assert.equal(isSameOriginRequest(request({}), publicOrigin), true);
+  for (const headers of rejected) {
+    assert.equal(isSameOriginRequest(request(headers), publicOrigin), false);
+  }
 });
