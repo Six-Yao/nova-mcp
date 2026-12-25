@@ -9,7 +9,6 @@ import {
   bearerToken,
   headerValue,
   isSameOriginRequest,
-  parseScopes,
   parseCookies,
   publicJwk,
   readBody,
@@ -41,6 +40,7 @@ import {
   renderDashboard,
   renderDocsApi,
   renderDocsApiResource,
+  renderDocsBrowserAccess,
   renderDocsData,
   renderDocsFileDelivery,
   renderDocsIdentity,
@@ -386,6 +386,8 @@ async function route(
             ? renderDocsIdentity(docsInput)
             : url.pathname === "/docs/file-delivery"
               ? renderDocsFileDelivery(docsInput)
+              : url.pathname === "/docs/browser-access"
+                ? renderDocsBrowserAccess(docsInput)
               : url.pathname === "/docs/data"
                 ? renderDocsData(docsInput)
                 : url.pathname === "/docs/api"
@@ -718,13 +720,12 @@ async function sendDashboard(
   status: number,
   result: DashboardResult = {},
 ): Promise<void> {
-  const [installations, availableMcps, agents, clients, boxConnection] =
+  const [installations, availableMcps, agents, clients] =
     await Promise.all([
       options.sessions.listInstallations(user.user.id),
       options.sessions.listAvailableManagedMcpsForUser(user.user.id),
       options.sessions.listAgents(user.user.id),
       options.oauth.listClientGrantsForUser(user.user.id),
-      options.sessions.boxConnectionState(user.user.id),
     ]);
   sendHtml(
     response,
@@ -735,7 +736,6 @@ async function sendDashboard(
       availableMcps,
       agents,
       clients,
-      boxConnection,
       ...result,
     }),
   );
@@ -860,7 +860,6 @@ async function handleAuthorize(
   };
   let decision: string | null = null;
   let deviceLabel: string | null = null;
-  let riskAcknowledged = false;
   if (method === "GET") {
     values = {
       client_id: url.searchParams.get("client_id"),
@@ -878,7 +877,6 @@ async function handleAuthorize(
     const form = await readForm(request);
     decision = form.get("decision");
     deviceLabel = form.get("device_label");
-    riskAcknowledged = form.get("risk_ack") === "1";
     values = {
       client_id: form.get("client_id"),
       redirect_uri: form.get("redirect_uri"),
@@ -948,30 +946,6 @@ async function handleAuthorize(
     target.searchParams.set("error", "access_denied");
     if (authorize.state) target.searchParams.set("state", authorize.state);
     redirect(response, target.toString());
-    return;
-  }
-  if (
-    parseScopes(authorize.scope).includes(BROWSER_SCOPE) &&
-    !riskAcknowledged
-  ) {
-    sendHtml(
-      response,
-      400,
-      renderConsent({
-        user: current.page,
-        client,
-        params: {
-          client_id: authorize.clientId,
-          redirect_uri: authorize.redirectUri,
-          response_type: authorize.responseType,
-          scope: authorize.scope,
-          ...(authorize.state ? { state: authorize.state } : {}),
-          code_challenge: authorize.codeChallenge,
-          code_challenge_method: authorize.codeChallengeMethod,
-        },
-        error: "授权浏览器能力前必须确认高风险说明。",
-      }),
-    );
     return;
   }
   const result = await options.oauth.authorize({

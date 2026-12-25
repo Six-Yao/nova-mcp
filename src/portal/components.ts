@@ -63,10 +63,9 @@ export function dataTable(headers: string[], rows: string[][]): string {
 
 export function sectionHead(
   title: string,
-  description?: string,
   id?: string,
 ): string {
-  return `<div class="section-head"${id ? ` id="${escapeHtml(id)}"` : ""}><h2>${escapeHtml(title)}</h2>${description ? `<p>${escapeHtml(description)}</p>` : ""}</div>`;
+  return `<div class="section-head"${id ? ` id="${escapeHtml(id)}"` : ""}><h2>${escapeHtml(title)}</h2></div>`;
 }
 
 export function pageHeader(

@@ -1,5 +1,5 @@
 ---
-date: 2026-12-22
+date: 2026-12-25
 status: current
 code:
   - src/mcp/tools.ts
@@ -104,7 +104,8 @@ v1 采用控制面加通用路由，而不是把每个子工具静态展开成�
 {
   "name": "nova_install_mcp",
   "arguments": {
-    "slug": "nju-timetable"
+    "slug": "nju-timetable",
+    "userApproved": false
   }
 }
 ```
@@ -112,6 +113,10 @@ v1 采用控制面加通用路由，而不是把每个子工具静态展开成�
 安装只作用于当前 principal。Agent 安装授予该 MCP 的全部 `allowed_scopes`；OAuth
 客户端安装只授予客户端已授权且不超过 `allowed_scopes` 的 scope。重复安装是幂等
 更新，不会删除已有安装。
+
+安装 scope 含 `nova-browser:interact` 时，首次调用不创建安装，返回
+`needsUserApproval` 和脱敏 `reason`。Agent 向用户说明风险并取得同意后，带
+`userApproved: true` 重新调用完成安装。Nova 不保存批准状态，也不提供批准链接。
 
 ```json
 {

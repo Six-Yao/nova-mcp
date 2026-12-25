@@ -1,5 +1,5 @@
 ---
-date: 2026-12-16
+date: 2026-12-25
 status: current
 code:
   - src/core/browserLogin.ts
@@ -34,9 +34,9 @@ Nova 已建立的南京大学登录态。Agent 通过主 MCP 使用浏览器：�
 - 子 MCP 负责浏览器、页面交互、站点 Cookie 和需要人工处理时的判断。浏览器实现可以
   是 Nova 自带示例，也可以是第三方或用户魔改的 MCP。
 
-用户安装浏览器 MCP 或在 OAuth 授权页授予 `nova-browser:interact` 时，一次性确认
-该能力的高风险委托。安装和授权有效期间，每次网站登录都自动完成，不再逐次弹出门户
-确认页，也不要求 Agent 轮询登录状态。
+安装浏览器 MCP 时一次性确认该能力的高风险委托：用户在控制台安装表单勾选，或用户在
+对话中同意后由 Agent 代为安装。安装有效期间，每次网站登录都自动完成，不再逐次弹出
+门户确认页，也不要求 Agent 轮询登录状态。
 
 完整调用链：
 
@@ -58,8 +58,10 @@ Nova 复检会话、安装、scope、身份属性 ──────────
 
 - 浏览器提供者按普通受管 MCP 注册，不向 Nova 写入 headless URL、token 或磁盘目录。
   `allowedScopes` 必须包含 `nova-browser:interact`，安装 scope 也必须包含它。
-- 浏览器 scope 属于高信任委托。OAuth 授权页和门户安装页都要求显式勾选风险说明；
-  Agent 不能绕过门户通过 `nova_install_mcp` 自行创建浏览器能力安装。
+- 浏览器 scope 属于高信任委托。确认点在安装：控制台安装表单要求勾选风险说明；
+  Agent 通过 `nova_install_mcp` 安装时，先拿到 `needs_user_approval`，由 Agent 在
+  对话中说明风险并取得用户同意后，带 `userApproved` 重新调用。OAuth 授权页不单独
+  确认浏览器风险，授权范围本身不授予任何 MCP 的浏览器能力。
 - 安装按用户和 principal 隔离。每次握手前重新检查用户存在、active 南大会话、
   `published` 状态、未撤销安装、安装 scope、OAuth token 覆盖范围和身份属性。
 

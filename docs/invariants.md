@@ -1,5 +1,5 @@
 ---
-date: 2026-12-22
+date: 2026-12-25
 status: current
 code:
   - src/core/crypto.ts
@@ -111,10 +111,11 @@ code:
    把标记当作授权凭证。
 3. 浏览器登录要求受管 MCP 已发布、已安装且允许并有安装 scope
    `nova-browser:interact`，OAuth 客户端已授权该 scope，身份属性满足，用户存在
-   active 南大会话；含该 scope 的安装只能在门户明确确认风险后完成。
-4. 安装或 OAuth scope 授权是对浏览器 MCP 的一次性高风险委托。运行时不再逐次确认，
-   Nova 不保存待批准请求或批准缓存；只有同一用户、principal、MCP、`sessionId` 和
-   精确 `serviceUrl` 的并发握手可以合并。
+   active 南大会话；含该 scope 的安装必须先取得用户同意：控制台表单勾选，或 Agent 在
+   对话中说明风险后带 `userApproved` 重新调用 `nova_install_mcp`。
+4. 安装是对浏览器 MCP 的一次性高风险委托。运行时不再逐次确认，Nova 不保存待批准请求
+   或批准缓存；只有同一用户、principal、MCP、`sessionId` 和精确 `serviceUrl` 的并发
+   握手可以合并。
 5. 每次自动握手都由 Nova 重新复检安装、授权与南大会话，用 CASTGC 为精确
    `serviceUrl` 申请
    一次性 service ticket，只在内存中通过同一受管 MCP 的
@@ -131,7 +132,7 @@ code:
    授权复检处被拒绝；已签发 ticket 仍受 CAS 单次与 service 绑定约束，已建立的站点
    Cookie 由提供者按会话 TTL 和撤销策略销毁。
 9. Nova 门户不运行或接管浏览器，不显示截图、页面正文或输入字段，也不提供浏览器
-   登录确认页。浏览器能力的高风险说明只在 OAuth 授权和门户安装时确认。
+   登录确认页。浏览器能力的高风险确认只在安装时进行。
 
 ## 数据面
 

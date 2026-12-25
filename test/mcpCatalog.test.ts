@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   AppError,
+  BROWSER_SCOPE,
   createKeyRing,
   createSilentLogger,
   type AuthContext,
@@ -244,6 +245,56 @@ test("nova_install_mcp grants all allowed scopes to an Agent", async () => {
   assert.deepEqual(result.scopes, ["nju-academic:read", "nju-library:read"]);
 });
 
+test("nova_install_mcp asks the user first for browser capability", async () => {
+  const browser = mcp({
+    slug: "browser",
+    allowedScopes: [BROWSER_SCOPE],
+  });
+  let input: Parameters<SessionServiceType["installManagedMcp"]>[0] | null = null;
+  const agentTools = tools({
+    sessions: {
+      getManagedMcpBySlug: async () => browser,
+      installManagedMcp: async (value) => {
+        input = value;
+        return installed({
+          managedMcpId: browser.id,
+          principalKind: "agent",
+          principalId: "agent-1",
+          scopes: [BROWSER_SCOPE],
+        });
+      },
+    },
+  });
+
+  const pending = payload(
+    await agentTools.call(
+      "nova_install_mcp",
+      { slug: "browser" },
+      { auth: agentAuth, agentSessionId: "agent-session" },
+    ),
+  );
+  assert.equal(pending.installed, false);
+  assert.equal(pending.needsUserApproval, true);
+  assert.equal(typeof pending.reason, "string");
+  assert.equal(input, null);
+
+  const approved = payload(
+    await agentTools.call(
+      "nova_install_mcp",
+      { slug: "browser", userApproved: true },
+      { auth: agentAuth, agentSessionId: "agent-session" },
+    ),
+  );
+  assert.equal(approved.installed, true);
+  assert.deepEqual(input, {
+    userId: agentAuth.user.id,
+    principal: agentAuth.principal,
+    slug: "browser",
+    scopes: [BROWSER_SCOPE],
+    riskAcknowledged: true,
+  });
+});
+
 test("nova_install_mcp cannot expand an OAuth client's authorized scopes", async () => {
   const calendar = mcp({
     allowedScopes: ["nju-academic:read", "nju-library:read"],
@@ -432,9 +483,7 @@ test("tool discovery and calls use the authenticated managed MCP invoker", async
     structuredContent: { schema: "nju.academic.timetable" },
     isError: true,
   });
-});
 
-test("nova_call_mcp_tool rejects non-object arguments", async () => {
   await assert.rejects(
     () =>
       tools().call(

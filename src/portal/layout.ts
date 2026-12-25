@@ -222,6 +222,14 @@ input,select{width:100%;min-height:42px;padding:9px 13px;border:var(--hair);bord
 input:hover,select:hover{border-color:var(--ink-3)}
 input:focus,select:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-wash);outline:none}
 input[type=password]{letter-spacing:.08em}
+input[type=checkbox]{
+  -webkit-appearance:auto;appearance:auto;
+  width:17px;min-height:17px;height:17px;padding:0;margin:2px 0 0;
+  flex:0 0 auto;border:0;border-radius:5px;background:none;
+  accent-color:var(--accent);cursor:pointer;
+}
+input[type=checkbox]:hover{border-color:transparent}
+input[type=checkbox]:focus{box-shadow:0 0 0 3px var(--accent-wash)}
 select{cursor:pointer;padding-right:34px;background-image:linear-gradient(45deg,transparent 50%,var(--ink-3) 50%),linear-gradient(135deg,var(--ink-3) 50%,transparent 50%);background-position:calc(100% - 18px) 19px,calc(100% - 13px) 19px;background-size:5px 5px,5px 5px;background-repeat:no-repeat}
 .field-note{margin:7px 0 0;color:var(--ink-3);font-size:12px}
 .form-actions{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-top:24px}
@@ -245,9 +253,11 @@ select{cursor:pointer;padding-right:34px;background-image:linear-gradient(45deg,
 .install-row p{margin:0;color:var(--ink-3);font-size:13px}
 .install-row p strong{display:block;color:var(--ink-2);font-size:14px;font-weight:600}
 .install-row p span{display:block;margin-top:2px;color:var(--ink-3);font-size:12px}
-.install-form{display:flex;justify-self:end;align-items:center;gap:8px;width:100%;max-width:300px}
-.install-form select{flex:1 1 170px;width:auto;min-width:0;min-height:38px;font-size:13px;padding-block:6px}
-.install-form button{flex:0 0 auto;min-height:38px;padding-inline:14px}
+.install-form{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:10px;justify-self:end;width:100%;max-width:340px}
+.install-form select{min-width:0;min-height:38px;font-size:13px;padding-block:6px}
+.install-form button{min-height:38px;padding-inline:16px}
+.install-form .risk-check{grid-column:1/-1;display:flex;align-items:flex-start;gap:9px;margin:0;color:var(--ink-3);font-size:12.5px;font-weight:500;line-height:1.6;letter-spacing:0;cursor:pointer}
+.install-form .risk-check:hover{color:var(--ink-2)}
 .identity{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:13px 0;border-bottom:var(--hair)}
 .identity:last-child{border-bottom:0;padding-bottom:0}
 .identity strong{display:block;font-size:14.5px;font-weight:600}
@@ -293,7 +303,7 @@ select{cursor:pointer;padding-right:34px;background-image:linear-gradient(45deg,
 .auth-wrap h1{font-size:clamp(28px,3.4vw,34px)}
 .auth-wrap .lead{font-size:16px}
 .auth-wrap .form-card{margin-top:26px}
-.consent-wrap{max-width:560px;margin:16px auto 0}
+.consent-wrap{max-width:600px;margin:16px auto 0}
 .consent{text-align:center;padding:38px 34px}
 .consent-mark{width:50px;height:50px;margin:0 auto 16px;color:var(--accent)}
 .consent-mark .hero-mark{display:block;width:50px;height:50px;margin:0}
@@ -302,6 +312,7 @@ select{cursor:pointer;padding-right:34px;background-image:linear-gradient(45deg,
 .consent .lead{margin:12px auto 22px;font-size:16px}
 .consent .field{text-align:left;max-width:400px;margin:0 auto}
 .consent .small{margin:18px auto 0;max-width:400px}
+.consent-note{margin:22px auto 0;max-width:450px;padding-top:16px;border-top:var(--hair);color:var(--ink-2);font-size:14.5px;line-height:1.7;text-align:left}
 .consent-actions{display:flex;justify-content:center;gap:10px;flex-wrap:wrap;margin-top:26px}
 .error-page{max-width:520px;margin:48px auto 0;text-align:center}
 .error-code{font-family:var(--serif);font-size:clamp(72px,12vw,112px);line-height:1;font-weight:700;letter-spacing:-.04em;color:var(--accent)}
@@ -311,7 +322,6 @@ select{cursor:pointer;padding-right:34px;background-image:linear-gradient(45deg,
 /* ---------- footer ---------- */
 footer{max-width:var(--measure);margin:0 auto;padding:26px var(--gutter) 48px;border-top:var(--hair);color:var(--ink-3);font-size:13px}
 .footer-main{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
-.footer-note{margin:10px 0 0;max-width:44rem}
 
 /* ---------- responsive ---------- */
 @media (max-width:1080px){
@@ -337,8 +347,6 @@ footer{max-width:var(--measure);margin:0 auto;padding:26px var(--gutter) 48px;bo
   .section-head{margin-top:48px}
   .install-row{grid-template-columns:1fr;gap:14px}
   .install-form,.install-row .inline{justify-self:stretch;max-width:none}
-  .install-form{flex-wrap:wrap}
-  .install-form select{flex:1 1 220px}
   .api-meta{grid-template-columns:1fr}
 }
 @media (max-width:520px){
@@ -416,7 +424,6 @@ export function layout(content: string, options: LayoutOptions): string {
     <div class="footer-main">
       <span>Nova v${escapeHtml(NOVA_VERSION)}</span>
     </div>
-    <p class="footer-note">Nova 只负责身份与会话代理。下游不会收到密码、CASTGC 或门户 Cookie。</p>
   </footer>
 </body>
 </html>`;

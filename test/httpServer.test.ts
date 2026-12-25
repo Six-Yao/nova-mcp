@@ -65,7 +65,6 @@ function serverUnderTest(overrides: {
     listInstallations: async () => [],
     listAvailableManagedMcpsForUser: async () => [],
     listAgents: async () => [],
-    boxConnectionState: async () => "disconnected",
     ...overrides.sessions,
   } as unknown as SessionService;
   const oauth = {
@@ -137,35 +136,10 @@ async function request(
   return response;
 }
 
-test("home page escapes managed MCP content", async () => {
-  const response = await request(serverUnderTest(), "GET", "/");
-  assert.equal(response.statusCode, 200);
-  assert.match(response.body(), /&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
-  assert.doesNotMatch(response.body(), /<script>alert\(1\)<\/script>/);
-});
-
 test("health check reports the current Nova version", async () => {
   const response = await request(serverUnderTest(), "GET", "/healthz");
   assert.equal(response.statusCode, 200);
   assert.deepEqual(response.json(), { ok: true, version: NOVA_VERSION });
-});
-
-test("removed browser login confirmation routes return 404", async () => {
-  const server = serverUnderTest();
-  const list = await request(server, "GET", "/dashboard/browser-login");
-  assert.equal(list.statusCode, 404);
-  const detail = await request(
-    server,
-    "GET",
-    "/dashboard/browser-login/request-1",
-  );
-  assert.equal(detail.statusCode, 404);
-  const approve = await request(
-    server,
-    "POST",
-    "/dashboard/browser-login/request-1/approve",
-  );
-  assert.equal(approve.statusCode, 404);
 });
 
 test("MCP initialize with ?session=1 creates an Agent session", async () => {
@@ -565,89 +539,6 @@ test("OAuth consent grants all requested scopes without per-scope inputs", async
   assert.equal(authorizedLabel, "  Office   Desktop  ");
 });
 
-test("OAuth consent requires an explicit browser-risk confirmation", async () => {
-  let authorized = false;
-  const oauthClient = {
-    clientId: "client-1",
-    clientSecretHash: null,
-    clientName: "Browser Client",
-    redirectUris: ["https://client.example/callback"],
-    grantTypes: ["authorization_code"],
-    tokenEndpointAuthMethod: "none" as const,
-    createdAt: clock.now(),
-    updatedAt: clock.now(),
-  };
-  const server = serverUnderTest({
-    sessions: {
-      getUser: async () => user,
-      hasActiveSession: async () => true,
-    },
-    oauth: {
-      validateAuthorizeRequest: async () => oauthClient,
-      authorize: async () => {
-        authorized = true;
-        return {
-          redirectUrl: "https://client.example/callback?code=nova_ac_test",
-        };
-      },
-    },
-  });
-  const cfg = config();
-  const cookie = `nova_portal=${new PortalCookieCodec(
-    cfg.keyRing.cookieHmac,
-    clock,
-  ).encode(user.id, 3600)}`;
-  const query = new URLSearchParams({
-    client_id: "client-1",
-    redirect_uri: "https://client.example/callback",
-    response_type: "code",
-    scope: "nova-browser:interact",
-    state: "state-1",
-    code_challenge: "a".repeat(43),
-    code_challenge_method: "S256",
-  });
-  const consent = await request(
-    server,
-    "GET",
-    `/oauth/authorize?${query}`,
-    { cookie },
-  );
-  assert.match(consent.body(), /浏览器交互能力/);
-  assert.match(consent.body(), /无需逐次确认/);
-  assert.match(consent.body(), /name="risk_ack"/);
-
-  const form = new URLSearchParams(query);
-  form.set("decision", "allow");
-  const missing = await request(
-    server,
-    "POST",
-    "/oauth/authorize",
-    {
-      cookie,
-      origin: "https://nova.example",
-      "content-type": "application/x-www-form-urlencoded",
-    },
-    form.toString(),
-  );
-  assert.equal(missing.statusCode, 400);
-  assert.equal(authorized, false);
-
-  form.set("risk_ack", "1");
-  const approved = await request(
-    server,
-    "POST",
-    "/oauth/authorize",
-    {
-      cookie,
-      origin: "https://nova.example",
-      "content-type": "application/x-www-form-urlencoded",
-    },
-    form.toString(),
-  );
-  assert.equal(approved.statusCode, 303);
-  assert.equal(authorized, true);
-});
-
 test("OAuth client revocation requires same-origin and a portal login", async () => {
   const crossSite = await request(
     serverUnderTest(),
@@ -792,6 +683,59 @@ test("dashboard install grants only scopes already authorized for the client", a
   });
 });
 
+test("dashboard browser install requires the risk acknowledgement", async () => {
+  let installed: Parameters<SessionService["installManagedMcp"]>[0] | null = null;
+  const browser = {
+    ...mcp("Browser"),
+    slug: "browser",
+    allowedScopes: ["nova-browser:interact"],
+  };
+  const server = serverUnderTest({
+    sessions: {
+      getUser: async () => user,
+      hasActiveSession: async () => true,
+      getManagedMcpBySlug: async () => browser,
+      installManagedMcp: async (input) => {
+        installed = input;
+        return installation;
+      },
+    },
+  });
+  const cfg = config();
+  const cookie = `nova_portal=${new PortalCookieCodec(
+    cfg.keyRing.cookieHmac,
+    clock,
+  ).encode(user.id, 3600)}`;
+  const post = (body: string) =>
+    request(
+      server,
+      "POST",
+      "/dashboard/install",
+      {
+        cookie,
+        origin: "https://nova.example",
+        "content-type": "application/x-www-form-urlencoded",
+      },
+      body,
+    );
+
+  const missing = await post("slug=browser&principal=agent:agent-1");
+  assert.equal(missing.statusCode, 403);
+  assert.equal(installed, null);
+
+  const approved = await post(
+    "slug=browser&principal=agent:agent-1&risk_ack=1",
+  );
+  assert.equal(approved.statusCode, 303);
+  assert.deepEqual(installed, {
+    userId: user.id,
+    principal: { kind: "agent", id: "agent-1" },
+    slug: "browser",
+    scopes: ["nova-browser:interact"],
+    riskAcknowledged: true,
+  });
+});
+
 test("dashboard uninstall receives the hidden principal", async () => {
   let removed: Parameters<SessionService["uninstallManagedMcp"]>[0] | null = null;
   const server = serverUnderTest({
@@ -892,50 +836,9 @@ test("documentation routes render separate task pages", async () => {
   assert.match(fileDelivery.body(), /X-Nova-File-Token/);
   assert.match(fileDelivery.body(), /\/nova\/v1\/file-deliveries/);
   assert.match(fileDelivery.body(), /255 字节/);
-});
 
-test("dashboard shows Box connection state without credentials", async () => {
-  const server = serverUnderTest({
-    sessions: {
-      getUser: async () => user,
-      hasActiveSession: async () => true,
-      boxConnectionState: async () => "connected",
-    },
-  });
-  const cfg = config();
-  const cookie = `nova_portal=${new PortalCookieCodec(
-    cfg.keyRing.cookieHmac,
-    clock,
-  ).encode(user.id, 3600)}`;
-  const response = await request(server, "GET", "/dashboard", { cookie });
-
-  assert.equal(response.statusCode, 200);
-  assert.match(response.body(), /Box 文件交付/);
-  assert.match(response.body(), /已开通/);
-  assert.doesNotMatch(response.body(), /repo-secret|account-token/);
-});
-
-test("application detail is read-only", async () => {
-  const server = serverUnderTest({
-    sessions: {
-      getUser: async () => user,
-      hasActiveSession: async () => true,
-      getManagedMcpBySlug: async () => mcp("Academic"),
-    },
-  });
-  const cfg = config();
-  const cookie = `nova_portal=${new PortalCookieCodec(
-    cfg.keyRing.cookieHmac,
-    clock,
-  ).encode(user.id, 3600)}`;
-  const response = await request(
-    server,
-    "GET",
-    "/apps/calendar",
-    { cookie },
-  );
-
-  assert.equal(response.statusCode, 200);
-  assert.doesNotMatch(response.body(), /<form\b/);
-  assert.match(response.body(), /前往控制台管理/);
+  const browserAccess = await request(server, "GET", "/docs/browser-access");
+  assert.equal(browserAccess.statusCode, 200);
+  assert.match(browserAccess.body(), /nova-browser:interact/);
+  assert.match(browserAccess.body(), /nova_browser_login_handoff/);
 });

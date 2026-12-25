@@ -55,12 +55,6 @@ const CONTRACT_PAGES: DocsNavItem[] = [
     description: "principal、scope 和身份断言。",
   },
   {
-    id: "file-delivery",
-    path: "/docs/file-delivery",
-    title: "文件交付",
-    description: "Box 专用资料库、文件凭证和直传流程。",
-  },
-  {
     id: "data",
     path: "/docs/data",
     title: "数据面",
@@ -80,6 +74,21 @@ const API_OVERVIEW: DocsNavItem = {
   title: "API 概览",
   description: "按资源查找接口、参数、schema 和响应信封。",
 };
+
+const SPECIAL_API_PAGES: DocsNavItem[] = [
+  {
+    id: "file-delivery",
+    path: "/docs/file-delivery",
+    title: "文件交付",
+    description: "Box 专用资料库、文件凭证和直传流程。",
+  },
+  {
+    id: "browser-access",
+    path: "/docs/browser-access",
+    title: "浏览器访问",
+    description: "浏览器提供者、自动登录握手和 CAS 交接。",
+  },
+];
 
 function apiAnchor(resource: DataResourceDescriptor): string {
   return `api-${resource.namespace}-${resource.resource}`;
@@ -117,7 +126,11 @@ function navGroups(
     { title: "接入契约", items: CONTRACT_PAGES },
     {
       title: "API",
-      items: [API_OVERVIEW, ...resources.map(apiResourcePage)],
+      items: [
+        API_OVERVIEW,
+        ...SPECIAL_API_PAGES,
+        ...resources.map(apiResourcePage),
+      ],
     },
   ];
 }
@@ -129,8 +142,16 @@ function orderedPages(
     ...GUIDE_PAGES,
     ...CONTRACT_PAGES,
     API_OVERVIEW,
+    ...SPECIAL_API_PAGES,
     ...resources.map(apiResourcePage),
   ];
+}
+
+function underApi(pageId: string): boolean {
+  return (
+    pageId.startsWith("api-") ||
+    SPECIAL_API_PAGES.some((item) => item.id === pageId)
+  );
 }
 
 const META: Record<string, DocsPageMeta> = {
@@ -161,7 +182,7 @@ const META: Record<string, DocsPageMeta> = {
     ],
   },
   "file-delivery": {
-    ...CONTRACT_PAGES[1]!,
+    ...SPECIAL_API_PAGES[0]!,
     toc: [
       { id: "flow", title: "交付流程" },
       { id: "base", title: "调用约定" },
@@ -174,8 +195,20 @@ const META: Record<string, DocsPageMeta> = {
       { id: "errors", title: "错误语义" },
     ],
   },
+  "browser-access": {
+    ...SPECIAL_API_PAGES[1]!,
+    toc: [
+      { id: "flow", title: "能力与职责" },
+      { id: "authorize", title: "注册与授权" },
+      { id: "marker", title: "登录标记" },
+      { id: "handoff", title: "自动握手" },
+      { id: "results", title: "返回结果" },
+      { id: "deployment", title: "部署边界" },
+      { id: "security", title: "安全与错误" },
+    ],
+  },
   data: {
-    ...CONTRACT_PAGES[2]!,
+    ...CONTRACT_PAGES[1]!,
     toc: [
       { id: "endpoints", title: "端点" },
       { id: "discovery", title: "资源发现" },
@@ -186,12 +219,13 @@ const META: Record<string, DocsPageMeta> = {
     ...API_OVERVIEW,
     toc: [
       { id: "overview", title: "概览" },
-      { id: "resources", title: "资源列表" },
+      { id: "special", title: "特殊接口" },
+      { id: "resources", title: "数据资源" },
       { id: "envelope", title: "响应信封" },
     ],
   },
   registration: {
-    ...CONTRACT_PAGES[3]!,
+    ...CONTRACT_PAGES[2]!,
     toc: [
       { id: "parameters", title: "注册参数" },
       { id: "upstream", title: "上游要求" },
@@ -234,7 +268,7 @@ function renderDocsPage(
     index >= 0 && index < pages.length - 1
       ? pages[index + 1]
       : null;
-  const apiTrail = pageId.startsWith("api-")
+  const apiTrail = underApi(pageId)
     ? `<span aria-hidden="true">/</span><a href="/docs/api">API</a>`
     : "";
   const breadcrumbs = `<nav class="breadcrumbs" aria-label="面包屑"><a href="/">Nova</a><span aria-hidden="true">/</span><a href="/docs">接入文档</a>${
@@ -271,7 +305,6 @@ export function renderDocsOverview(input: DocsPageInput): string {
   const routePages = [
     ...GUIDE_PAGES.slice(1),
     ...CONTRACT_PAGES,
-    API_OVERVIEW,
   ];
   const routes = `<ul class="doc-index">${routePages
     .map(
@@ -289,7 +322,7 @@ export function renderDocsOverview(input: DocsPageInput): string {
 ${docsSection(
   "reading",
   "阅读顺序",
-  `<p>推荐顺序是快速开始 → 身份与授权 → 数据面 → 文件交付 → API → 注册受管 MCP。每一页只解释当前步骤需要知道的边界，完整协议以仓库中的契约文档为准。</p>`,
+  `<p>推荐顺序是快速开始 → 身份与授权 → 数据面 → 注册受管 MCP。接入具体接口时再翻 API 分区。每一页只解释当前步骤需要知道的边界，完整协议以仓库中的契约文档为准。</p>`,
 )}
 ${docsSection(
   "boundaries",
@@ -321,7 +354,7 @@ export function renderDocsQuickStart(input: DocsPageInput): string {
 ${docsSection(
   "authorize",
   "完成 OAuth 授权",
-  `<p>客户端会打开 Nova 授权页。登录南京大学统一身份认证后，确认请求方名称并填写设备备注。授权页整体授予本次请求的范围，不提供逐项勾选。</p>${notice("设备备注用于区分同名客户端的不同设备或工作区；重新授权会更新备注。", "info")}`,
+  `<p>客户端会打开 Nova 授权页。登录南京大学统一身份认证后，确认请求方名称并填写设备备注。</p>`,
     )}
 ${docsSection(
   "install",
@@ -412,6 +445,93 @@ ${docsSection(
       ["424", "<code>UPSTREAM_UNAVAILABLE</code>", "上游系统不可用或不可解析"],
     ],
   )}<p>错误响应包含稳定 code、可读 message 和 requestId。排障使用 requestId，不把上游响应或内部异常直接展示给用户。</p>`,
+    )}`,
+    input,
+  );
+}
+
+export function renderDocsBrowserAccess(input: DocsPageInput): string {
+  return renderDocsPage(
+    "browser-access",
+    `${docsSection(
+      "flow",
+      "能力与职责",
+      `<p>浏览器能力允许受管 MCP 自带浏览器提供者，并在不接触用户长期凭据的前提下复用 Nova 已建立的南京大学登录态。Agent 仍通过主 MCP 调用浏览器工具；页面遇到南京大学 CAS 登录时，由 Nova 自动完成一次性登录握手。</p><p>职责边界只有两条：Nova 负责身份授权复检、使用 CASTGC 向 CAS 申请绑定精确 <code>serviceUrl</code> 的一次性 ticket，并同步交还握手结果；子 MCP 负责浏览器、页面交互、站点 Cookie 和需要人工处理时的判断。Nova 不运行浏览器，也不提供 iframe、截图或键鼠控制。</p>${codeBlock(
+        `Agent ─► nova_call_mcp_tool ─► 受管浏览器 MCP ─► 页面遇到 CAS
+                                      │
+                                      └─ 返回 novaBrowserLogin 标记
+                                                    │
+Nova 复检会话、安装、scope、身份属性 ────────────────┘
+  ├─ CASTGC 留在 Nova ─► CAS ─► 一次性 ST（绑定精确 serviceUrl）
+  ├─ 调用同一 MCP 的 nova_browser_login_handoff
+  └─ 返回 completed 或 requires_human`,
+        "调用链",
+      )}`,
+    )}
+${docsSection(
+  "authorize",
+  "注册与授权",
+  `<p>浏览器提供者按普通受管 MCP 注册，不向 Nova 写入 headless URL、token 或磁盘目录。注册的 <code>allowed_scopes</code> 和用户的安装 scope 都必须包含 <code>nova-browser:interact</code>。</p>${notice(
+    "浏览器能力属于高信任委托：安装后，受信 MCP 可以自动复用用户的南大登录态访问公网 CAS 站点，并可提交表单或修改数据。",
+    "warn",
+    "高风险能力",
+  )}<p>安装时确认一次风险：在控制台勾选确认，或由 Agent 通过 <code>nova_install_mcp</code> 取得 <code>needsUserApproval</code> 后向用户说明并取得同意，再带 <code>userApproved</code> 重新调用。安装按用户和 principal 隔离；每次握手前都会重新检查用户、active 南大会话、MCP 的 <code>published</code> 状态、未撤销安装、安装 scope、OAuth token 覆盖范围和身份属性。</p>`,
+)}
+${docsSection(
+  "marker",
+  "登录标记",
+  `<p>子 MCP 遇到南京大学 CAS 登录且无法自行完成时，必须在原工具结果的 <code>structuredContent</code> 中返回如下标记，而不是返回错误结果：</p>${codeBlock(
+    `{
+  "novaBrowserLogin": {
+    "version": 1,
+    "sessionId": "provider-session-id",
+    "serviceUrl": "https://target.example/cas/callback?next=%2Fhome"
+  }
+}`,
+    "structuredContent",
+  )}<ul><li>标记只在主 MCP 的 <code>nova_call_mcp_tool</code> 路径被拦截；Nova 校验结构、浏览器会话标识和 <code>serviceUrl</code>，不会把标记或提供者原始文本返回给 Agent。</li><li>标记不是授权凭证。Nova 始终以调用方凭据形成的 <code>AuthContext</code> 为准，不接受标记指定用户、principal、安装或 MCP。</li><li>标记缺失、格式错误、出现在错误结果中或 <code>serviceUrl</code> 不合规时返回 <code>INVALID_INPUT</code>；浏览器能力关闭时也返回同类错误。</li><li><code>sessionId</code> 是提供者自己的浏览器会话标识；<code>serviceUrl</code> 是目标站点实际使用的完整 HTTPS CAS service，不含已有 ticket。</li></ul>`,
+)}
+${docsSection(
+  "handoff",
+  "自动握手",
+  `<ol><li>Nova 读取 <code>slug</code> 对应的已发布 MCP，并按当前身份重新完成浏览器授权复检。</li><li>同一 Nova 进程按用户、principal、MCP、<code>sessionId</code> 和原始 <code>serviceUrl</code> 合并同时进行的相同握手；合并只存在于这次网络调用期间，不保存批准记录，也不跨调用复用。</li><li>Nova 重新构造该 principal 的当前上下文，再次复检安装、授权和南大会话，使用 CASTGC 向 CAS 申请绑定精确 <code>serviceUrl</code> 的一次性 ticket。</li><li>Nova 通过同一个受管 MCP 调用隐藏工具 <code>nova_browser_login_handoff</code>，传入 <code>sessionId</code>、<code>serviceUrl</code> 和 <code>loginUrl</code>；调用完成后立即清空本地 ticket 引用。</li><li>Nova 把握手结果作为原 <code>nova_call_mcp_tool</code> 的结果同步返回，Agent 无需轮询或保存请求 ID。</li></ol><p><code>nova_list_mcp_tools</code> 会隐藏该握手工具。Agent 直接通过 <code>nova_call_mcp_tool</code> 或 <code>/mcp/&lt;slug&gt;</code> 调用它会被拒绝并返回 <code>ACCESS_DENIED</code>。Nova 不提供登录状态查询工具，也不会产生 <code>pending_approval</code> 或批准链接。</p><p>提供者必须验证会话归属和待登录的 <code>serviceUrl</code>，并在同一浏览器 context 内打开 Nova 签发的 <code>loginUrl</code>。可以在完成后继续原页面操作，但不能暴露 ticket，也不能接受另一个浏览器会话或另一个 <code>serviceUrl</code> 的握手。</p>`,
+)}
+${docsSection(
+  "results",
+  "返回结果",
+  `<p>登录握手成功并交还给原调用时，Agent 收到：</p>${codeBlock(
+    `{
+  "status": "completed",
+  "mcp": "browser"
+}`,
+    "completed",
+  )}<p>需要用户本人处理验证码、二次验证、同意条款或其他敏感输入时，返回经过脱敏的 <code>requires_human</code>：</p>${codeBlock(
+    `{
+  "status": "requires_human",
+  "mcp": "browser",
+  "reason": "目标页面仍包含需要本人处理的敏感字段。"
+}`,
+    "requires_human",
+  )}<p><code>requires_human</code> 是正常工具结果，不是错误。Agent 应向用户转达脱敏后的 <code>reason</code>；<code>completed</code> 表示控制权已回到子 MCP，可继续原页面操作。</p>`,
+)}
+${docsSection(
+  "deployment",
+  "部署边界",
+  `<p>Nova 不定义浏览器容器，也不共享数据库网络。浏览器 MCP 作为独立服务运行，只通过专用私网向 Nova 提供 MCP 端点。</p><p>参考实现 <code>nova-headless</code> 创建名为 <code>nova-browser</code> 的网络且不发布端口；Nova 的 <code>app</code> 容器接入该网络后，按受管 MCP 注册表中的 <code>upstreamUrl</code> 调用它。提供者需要读取 Nova 的公开 JWKS 来验证短期身份断言，但不需要连接 Nova 数据库，也不接收 CASTGC。</p>`,
+)}
+${docsSection(
+  "security",
+  "安全与错误",
+  `<ul><li>CASTGC 只留在 Nova 进程内用于 CAS 交互，不进入断言、握手参数、数据库、日志、门户或任何子 MCP。</li><li>service ticket 只在内存中交给同一受管 MCP 的隐藏握手工具，不写入日志、数据库或审计，也不返回 Agent。</li><li><code>serviceUrl</code> 只接受绝对 HTTPS、公共网络目标，不含 userinfo、fragment、控制字符或已有 ticket；回环、私网、链路本地和保留地址字面量直接拒绝。提供者仍须执行 DNS 解析、重定向和实际网络访问检查。</li><li>浏览器、Chromium、页面正文和站点 Cookie 归提供者管理。提供者按 <code>sub</code> 和 <code>agent_id</code> 隔离 context，不共享 Cookie 或 localStorage，不向 Agent 返回原始 DOM、Cookie、密码或 ticket；页面内容始终是不可信数据。</li><li>需要验证码、二次验证、同意条款等敏感输入时返回 <code>requires_human</code>，不尝试代填；<code>reason</code> 去除 URL、ticket 和控制字符并限制长度。</li></ul>${dataTable(
+    ["HTTP", "code", "触发条件"],
+    [
+      ["400", "<code>INVALID_INPUT</code>", "标记缺失或格式错误、浏览器能力未启用、serviceUrl 无效"],
+      ["403", "<code>NO_ACTIVE_SESSION</code>", "握手时南京大学会话已失效"],
+      ["403", "<code>ACCESS_DENIED</code>", "浏览器能力未授权、安装已撤销，或直接调用隐藏握手工具"],
+      ["404", "<code>NOT_FOUND</code>", "MCP 不存在或未发布"],
+      ["424", "<code>UPSTREAM_UNAVAILABLE</code>", "CAS 或浏览器提供者不可用、超时或返回异常"],
+    ],
+  )}`,
     )}`,
     input,
   );
@@ -631,16 +751,24 @@ export function renderDocsApi(input: DocsPageInput): string {
               `<li>${linkRow(apiResourcePath(resource), `${resource.namespace}/${resource.resource}`, resource.description)}</li>`,
           )
           .join("")}</ul>`;
+  const special = `<ul class="doc-index">${SPECIAL_API_PAGES
+    .map((item) => `<li>${linkRow(item.path, item.title, item.description)}</li>`)
+    .join("")}</ul>`;
   return renderDocsPage(
     "api",
     `${docsSection(
       "overview",
       "概览",
-      `<p>API 按资源分页。每个页面列出请求路径、参数、字段结构和响应信封；未注册的 resource 不会出现在这里。</p>`,
+      `<p>API 分两类：标准数据资源按 namespace/resource 分页，特殊接口是文件交付和浏览器访问这两条独立能力链。</p>`,
+    )}
+${docsSection(
+  "special",
+  "特殊接口",
+  special,
     )}
 ${docsSection(
   "resources",
-  "资源列表",
+  "数据资源",
   resources,
 )}
 ${docsSection(
@@ -718,7 +846,7 @@ export function renderDocsRegistration(input: DocsPageInput): string {
           ["<code>name</code>", "用户可见名称"],
           ["<code>audience</code>", "身份断言的 audience，全局唯一，通常与 slug 相同"],
           ["<code>upstream_url</code>", "Streamable HTTP 地址，必须使用 HTTPS 且从 Nova 服务可达"],
-          ["<code>allowed_scopes</code>", "允许申请的数据或文件能力上限；数据 scope 必须来自已发布 resource"],
+          ["<code>allowed_scopes</code>", "允许申请的数据、文件或浏览器能力上限；数据 scope 必须来自已发布 resource"],
           ["<code>description</code>", "目录中的功能摘要"],
           ["<code>required_attributes</code>", "可选身份属性白名单；省略表示只要求已登录"],
         ],
@@ -727,7 +855,7 @@ export function renderDocsRegistration(input: DocsPageInput): string {
 ${docsSection(
   "upstream",
   "上游要求",
-  `<ul><li>需要数据时，上游从 <code>X-Nova-Data-Token</code> 读取数据凭证，并在工具执行期间调用数据面。</li><li>安装包含文件交付能力时，上游从 <code>X-Nova-File-Token</code> 读取文件凭证，调用文件控制面并把文件直接传到 Box；文件正文不得回传 Nova。</li><li>不要依赖客户端原始 <code>Authorization</code>、Cookie 或长期 token。</li><li>不要记录或转发客户端凭据、断言、data token 或 file token。</li><li>身份断言只用于确认用户和 principal，不携带数据、文件正文或长期凭证。</li></ul>`,
+  `<ul><li>需要数据时，上游从 <code>X-Nova-Data-Token</code> 读取数据凭证，并在工具执行期间调用数据面。</li><li>安装包含文件交付能力时，上游从 <code>X-Nova-File-Token</code> 读取文件凭证，调用文件控制面并把文件直接传到 Box；文件正文不得回传 Nova。</li><li>安装包含浏览器能力时，上游在工具结果中返回 <code>novaBrowserLogin</code> 标记；Nova 会回调同一 MCP 的隐藏 <code>nova_browser_login_handoff</code> 工具并把结果同步返回原调用，详见<a href="/docs/browser-access">浏览器访问</a>。</li><li>不要依赖客户端原始 <code>Authorization</code>、Cookie 或长期 token。</li><li>不要记录或转发客户端凭据、断言、data token、file token 或 service ticket。</li><li>身份断言只用于确认用户和 principal，不携带数据、文件正文或长期凭证。</li></ul>`,
     )}
 ${docsSection(
   "verification",

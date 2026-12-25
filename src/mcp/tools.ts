@@ -1,6 +1,7 @@
 import {
   AppError,
   BROWSER_LOGIN_HANDOFF_TOOL,
+  BROWSER_SCOPE,
   type AuthContext,
   type BrowserLoginOutcome,
   type IdentityAssertion,
@@ -98,11 +99,15 @@ const TOOLS: McpToolDefinition[] = [
   {
     name: "nova_install_mcp",
     description:
-      "为当前 Agent 或 OAuth 客户端安装受管 MCP，并授予允许范围内的数据能力；浏览器 MCP 必须由用户在门户确认高风险说明后安装。",
+      "为当前 Agent 或 OAuth 客户端安装受管 MCP，并授予允许范围内的数据能力。浏览器 MCP 首次调用返回 needsUserApproval；向用户说明风险并取得同意后，带 userApproved=true 重新调用即可安装。",
     inputSchema: {
       type: "object",
       properties: {
         slug: { type: "string", description: "受管 MCP 的稳定标识。" },
+        userApproved: {
+          type: "boolean",
+          description: "用户已在对话中明确同意安装浏览器能力时传 true。",
+        },
       },
       required: ["slug"],
       additionalProperties: false,
@@ -302,6 +307,7 @@ export class McpTools {
     auth: AuthContext,
   ): Promise<McpToolResult> {
     const slug = stringArg(args, "slug", 64);
+    const userApproved = booleanArg(args, "userApproved", false);
     const mcp = await this.sessions.getManagedMcpBySlug(slug);
     if (!mcp || mcp.status !== "published") {
       throw new AppError("NOT_FOUND", "MCP 不存在。");
@@ -319,11 +325,22 @@ export class McpTools {
       );
       scopes = mcp.allowedScopes.filter((scope) => granted.has(scope));
     }
+    const browser = scopes.includes(BROWSER_SCOPE);
+    if (browser && !userApproved) {
+      return textResult({
+        installed: false,
+        slug,
+        needsUserApproval: true,
+        reason:
+          "该 MCP 可以用你的南大登录态操作网页。请先向用户说明风险并取得同意，再带 userApproved=true 重新调用。",
+      });
+    }
     const installation = await this.sessions.installManagedMcp({
       userId: auth.user.id,
       principal: auth.principal,
       slug,
       scopes,
+      ...(browser ? { riskAcknowledged: true } : {}),
     });
     return textResult({
       installed: true,
