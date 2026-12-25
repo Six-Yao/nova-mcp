@@ -164,9 +164,13 @@ const META: Record<string, DocsPageMeta> = {
     ...CONTRACT_PAGES[1]!,
     toc: [
       { id: "flow", title: "交付流程" },
+      { id: "base", title: "调用约定" },
       { id: "token", title: "文件凭证" },
-      { id: "endpoints", title: "端点" },
-      { id: "upload", title: "上传与下载" },
+      { id: "create", title: "创建交付" },
+      { id: "upload", title: "上传文件" },
+      { id: "download", title: "获取下载" },
+      { id: "handoff", title: "交给本地 Agent" },
+      { id: "cleanup", title: "结束交付" },
       { id: "errors", title: "错误语义" },
     ],
   },
@@ -414,6 +418,7 @@ ${docsSection(
 }
 
 export function renderDocsFileDelivery(input: DocsPageInput): string {
+  const base = input.baseUrl.replace(/\/$/, "");
   const flow = `子 MCP ── file token ──► Nova 文件控制面 ──► Box 专用资料库
    │                              │
    └──── 文件直传 Box ◄───────────┘
@@ -429,56 +434,159 @@ export function renderDocsFileDelivery(input: DocsPageInput): string {
       `<p>Nova 在用户登录时开通个人 Box 专用资料库。受管 MCP 获得文件交付授权后，可以为单次交付创建固定目录和目录级上传链接；文件正文由子 MCP 直接上传到 Box，再由本地 Agent 直接从 Box 下载。Nova 只处理元数据，不接收、不缓存、不代理文件字节。</p>${codeBlock(flow, "数据流")}`,
     )}
 ${docsSection(
+  "base",
+  "调用约定",
+  `<p>子 MCP 需要在自身部署配置中保存 Nova 公共 origin。当前页面对应的 origin 是 <code>${escapeHtml(base)}</code>；Nova 不会在工具请求或响应中另传 base URL。文件控制面的三个完整端点为：</p>${codeBlock(
+    `POST   ${base}/nova/v1/file-deliveries
+POST   ${base}/nova/v1/file-deliveries/<deliveryId>/download
+DELETE ${base}/nova/v1/file-deliveries/<deliveryId>`,
+    "完整端点",
+  )}<p>所有请求都携带 <code>Authorization: Bearer &lt;file token&gt;</code>。只有创建交付需要 <code>Content-Type: application/json</code> 和 JSON 请求体；下载与删除端点不接受请求体。</p><p>除 <code>204</code> 外，成功响应均为 JSON，并直接返回下方示例中的顶层字段，没有 <code>ok</code>、<code>data</code> 或 <code>result</code> 包装；只有错误响应使用 <code>error</code> 对象。控制面响应均带 <code>Cache-Control: private, no-store</code>。</p>`,
+)}
+${docsSection(
       "token",
       "文件凭证",
-      `<p>安装包含文件交付能力时，Nova 在代理请求中增加 <code>X-Nova-File-Token</code> 请求头。上游调用文件控制面时把它放入 <code>Authorization: Bearer</code>。</p>${codeBlock(
+      `<p>安装包含文件交付能力时，Nova 在代理到子 MCP 的请求中增加 <code>X-Nova-File-Token</code> 请求头。上游调用文件控制面时把它放入 <code>Authorization: Bearer &lt;file token&gt;</code>。</p>${codeBlock(
         `X-Nova-File-Token: <file token>
 Authorization: Bearer <file token>`,
         "HTTP",
       )}<p>file token 固定 5 分钟有效，audience 绑定到文件控制面，scope 固定为 <code>nova-file:deliver</code>，身份绑定到用户、principal、MCP 和安装。它不能访问 <code>/mcp</code> 或数据面。每次请求都会重新检查 active 南大会话、安装、scope、MCP 状态和 Box 连接；不要把 token 写入日志或交给浏览器。</p>`,
     )}
 ${docsSection(
-      "endpoints",
-      "端点",
-      `${dataTable(
-        ["方法与路径", "用途", "成功状态"],
-        [
-          ["<code>POST /nova/v1/file-deliveries</code>", "创建交付目录和上传链接", "201"],
-          ["<code>POST /nova/v1/file-deliveries/:id/download</code>", "重新签发单文件下载链接", "200"],
-          ["<code>DELETE /nova/v1/file-deliveries/:id</code>", "结束交付并删除 Box 目录", "204"],
-        ],
-      )}${codeBlock(
-        `POST /nova/v1/file-deliveries
+  "create",
+  "1. 创建交付",
+  `${codeBlock(
+    `POST ${base}/nova/v1/file-deliveries
 Authorization: Bearer <file token>
 Content-Type: application/json
 
-{"filename":"Ch08.1 Graph - Representation and Traversal.pdf"}`,
-        "创建交付",
-      )}<p>创建端点只接受 JSON 元数据，不接受 multipart、文件流、base64 或任意 URL。下载和删除端点不接受请求体。</p>`,
-    )}
+{
+  "filename": "Ch08.1 Graph - Representation and Traversal.pdf"
+}`,
+    "请求",
+  )}<p>创建端点只接受 JSON 元数据，不接受 multipart、文件流、base64 或任意 URL。缺少 <code>filename</code>、包含未声明字段、请求体不是 JSON 对象或语法错误时返回 <code>400 INVALID_INPUT</code>；非 JSON 的 <code>Content-Type</code> 返回 <code>415 UNSUPPORTED_MEDIA_TYPE</code>。</p>${codeBlock(
+    `HTTP/1.1 201 Created
+Content-Type: application/json; charset=utf-8
+Cache-Control: private, no-store
+
+{
+  "deliveryId": "fd_...",
+  "filename": "Ch08.1 Graph - Representation and Traversal.pdf",
+  "upload": {
+    "url": "https://box.nju.edu.cn/seafhttp/upload-api/...",
+    "method": "POST",
+    "formField": "file",
+    "fields": {
+      "parent_dir": "/nova-deliveries/fd_.../"
+    },
+    "expiresAt": "2026-12-22T02:05:00.000Z"
+  }
+}`,
+    "响应 201",
+  )}${dataTable(
+    ["字段", "类型", "说明"],
+    [
+      ["<code>deliveryId</code>", "<code>string</code>", "不透明交付 ID；后续下载和删除路径必须原样使用"],
+      ["<code>filename</code>", "<code>string</code>", "经 NFC 规范化并去除首尾空白后的文件名"],
+      ["<code>upload.url</code>", "<code>string</code>", "Box 目录级上传链接，直接向该绝对 URL 发起 multipart POST"],
+      ["<code>upload.method</code>", "<code>\"POST\"</code>", "上传方法"],
+      ["<code>upload.formField</code>", "<code>string</code>", "文件字段名，当前固定为 <code>file</code>"],
+      ["<code>upload.fields</code>", "<code>Record&lt;string, string&gt;</code>", "必须原样放入 multipart 表单的全部字段；当前包含 <code>parent_dir</code>"],
+      ["<code>upload.expiresAt</code>", "<code>string</code>", "上传链接预期过期时间，ISO 8601；实际以 Box 配置为准"],
+    ],
+  )}<p>创建响应只包含上传能力，不包含下载链接。创建后不要等待 Nova 回传上传状态；Nova 不提供 <code>/complete</code> 或其他完成确认端点。</p>`,
+)}
 ${docsSection(
-      "upload",
-      "上传与下载",
-      `<p>创建响应包含 <code>deliveryId</code>、清洗后的 <code>filename</code> 和目录级上传能力：<code>upload.url</code>、文件字段名 <code>file</code>，以及必须随 multipart 提交的 <code>upload.fields</code>。<code>parent_dir</code> 固定为 <code>/nova-deliveries/&lt;deliveryId&gt;/</code>，调用方不能指定其他路径。子 MCP 将 <code>upload.fields</code> 全部作为表单字段，再添加 <code>file</code> 文件字段，直接上传到 Box。</p><p>文件名经 NFC 规范化并去除首尾空白，拒绝空名、<code>.</code>、<code>..</code>、路径分隔符、控制字符和超过 255 字节的名称。Nova 不检查上传是否完成，也不校验文件是否存在、大小或摘要；上传失败、过慢或文件名变化由子 MCP、Box 和用户承担。</p><p>子 MCP 上传后调用下载端点，Nova 按声明路径向 Box 申请单文件链接；文件不存在时 Box 的 404 映射为 <code>NOT_FOUND</code>。链接只交给本地 Agent 直接下载，不经过 Nova，也不应转发或重复使用。交付在创建 30 分钟后过期，到期或显式删除都会清理目录；清理失败会保留待清理状态并进入重试租约。Box 删除的目录可能进入回收站，但目录立即失效。</p>`,
-    )}
+  "upload",
+  "2. 上传文件",
+  `<p>子 MCP 直接向响应中的 <code>upload.url</code> 发送 <code>multipart/form-data</code> 请求，文件字节不经过 Nova：</p><ul><li>把 <code>upload.fields</code> 中的每个键值作为普通表单字段提交；当前 <code>parent_dir</code> 必须是 multipart 表单字段，不能只放在 URL query 中，也不能改写为其他路径。</li><li>添加文件部分，字段名使用 <code>upload.formField</code>（当前为 <code>file</code>），文件部分的 filename 必须与创建响应中的 <code>filename</code> 完全一致；否则后续下载端点按该路径查询时会得到 <code>404 NOT_FOUND</code>。</li><li><code>upload.url</code> 已由 Box 授权；不要把 Nova 的 file token、Cookie 或其他认证头发给 Box。</li></ul><p>文件名经 NFC 规范化并去除首尾空白，拒绝空名、<code>.</code>、<code>..</code>、路径分隔符、控制字符和超过 255 字节的名称。Nova 不检查上传是否完成，也不校验文件是否存在、大小或摘要；上传失败、过慢或文件名变化由子 MCP、Box 和用户承担。上传失败时子 MCP 应在自己的工具结果中报错；需要继续时可以新建交付并重新上传。</p>`,
+)}
+${docsSection(
+  "download",
+  "3. 获取下载链接",
+  `${codeBlock(
+    `POST ${base}/nova/v1/file-deliveries/<deliveryId>/download
+Authorization: Bearer <file token>`,
+    "请求（无请求体）",
+  )}<p>上传完成后调用下载端点。Nova 按 <code>/nova-deliveries/&lt;deliveryId&gt;/&lt;filename&gt;</code> 向 Box 申请单文件下载链接；文件不存在，或交付不存在、已过期、不属于当前调用方时返回 <code>404 NOT_FOUND</code>。</p>${codeBlock(
+    `HTTP/1.1 200 OK
+Content-Type: application/json; charset=utf-8
+Cache-Control: private, no-store
+
+{
+  "deliveryId": "fd_...",
+  "filename": "Ch08.1 Graph - Representation and Traversal.pdf",
+  "download": {
+    "url": "https://box.nju.edu.cn/seafhttp/files/...",
+    "method": "GET",
+    "expiresAt": "2026-12-22T02:05:00.000Z",
+    "singleUse": true
+  }
+}`,
+    "响应 200",
+  )}${dataTable(
+    ["字段", "类型", "说明"],
+    [
+      ["<code>deliveryId</code>", "<code>string</code>", "对应创建响应的交付 ID"],
+      ["<code>filename</code>", "<code>string</code>", "交付文件名"],
+      ["<code>download.url</code>", "<code>string</code>", "Box 单文件下载链接，交给本地 Agent 直接 GET"],
+      ["<code>download.method</code>", "<code>\"GET\"</code>", "下载方法"],
+      ["<code>download.expiresAt</code>", "<code>string</code>", "链接预期过期时间，ISO 8601"],
+      ["<code>download.singleUse</code>", "<code>true</code>", "按单次有效处理，下载失败或过期后重新申请"],
+    ],
+  )}<p>下载链接在交付仍有效时可以再次调用该端点重新签发。交付在创建 30 分钟后过期；过期后需重新创建交付并再次上传文件。</p>`,
+)}
+${docsSection(
+  "handoff",
+  "4. 交给本地 Agent",
+  `<p>Nova 只提供上述 HTTP 控制面，不提供名为下载的 MCP 工具，也不直接联系本地 Agent。子 MCP 应在自己的一个工具调用中依次完成创建、上传和申请下载链接，再把 <code>download.url</code> 作为普通 MCP 工具结果返回给本地 Agent。</p>${codeBlock(
+    `已生成下载链接：
+[Ch08.1 Graph - Representation and Traversal.pdf](https://box.nju.edu.cn/seafhttp/files/...)
+有效期至：2026-12-22T02:05:00.000Z`,
+    "子 MCP 工具结果示例（文本）",
+  )}<p>本地 Agent 直接对 <code>download.url</code> 发起 GET，不携带 file token、Nova Cookie 或 <code>Authorization</code>，也不经过 Nova。子 MCP 只应把下载所需的 <code>url</code>、<code>filename</code> 和 <code>expiresAt</code> 暴露给本地 Agent，不要把 file token、上传链接或 <code>parent_dir</code> 放进工具结果。</p><p>如果本地 Agent 下载失败或链接过期，且交付仍在 30 分钟有效期内，子 MCP 可以再次调用下载端点取得新链接。每次返回给本地 Agent 的链接都应立即下载，不要缓存或重复使用。</p>`,
+)}
+${docsSection(
+  "cleanup",
+  "5. 结束交付",
+  `${codeBlock(
+    `DELETE ${base}/nova/v1/file-deliveries/<deliveryId>
+Authorization: Bearer <file token>`,
+    "请求（无请求体）",
+  )}<p>下载完成或工具结束后，子 MCP 可以调用删除端点立即释放 Box 目录。成功返回 <code>204 No Content</code> 且响应体为空，不要尝试解析 JSON：</p>${codeBlock(
+    `HTTP/1.1 204 No Content
+Cache-Control: private, no-store`,
+    "响应 204",
+  )}<p>到期清理也会删除目录。删除失败时 Nova 会保留待清理状态，并通过重试租约由后台继续清理；删除后上传链接因目录不存在而失效，下载链接随文件删除失效。Box 删除的目录可能进入回收站，但目录会立即失效。</p>`,
+)}
 ${docsSection(
       "errors",
       "错误语义",
-      `${dataTable(
+      `<p>错误响应固定为以下 JSON 形状，没有其他包装：</p>${codeBlock(
+        `{
+  "error": {
+    "code": "BOX_NOT_CONNECTED",
+    "message": "Box 文件交付尚未开通或授权已失效，请重新登录 Nova。",
+    "requestId": "3b8f2d2e-..."
+  }
+}`,
+        "错误响应",
+      )}${dataTable(
         ["HTTP", "code", "含义"],
         [
           ["400", "<code>INVALID_INPUT</code>", "元数据缺失、格式错误或请求体非法"],
           ["401", "<code>AUTH_REQUIRED</code>", "file token 缺失、无效或过期"],
-          ["403", "<code>ACCESS_DENIED</code>", "会话、安装、身份或 Box 授权不满足"],
+          ["403", "<code>ACCESS_DENIED</code>", "会话、安装、身份或 MCP 状态不满足"],
           ["403", "<code>SCOPE_REQUIRED</code>", "安装未授予文件交付能力"],
           ["404", "<code>NOT_FOUND</code>", "交付不存在、已过期、不属于当前调用方或 Box 中无文件"],
+          ["405", "<code>METHOD_NOT_ALLOWED</code>", "端点不支持该 HTTP 方法"],
           ["415", "<code>UNSUPPORTED_MEDIA_TYPE</code>", "请求不是 JSON 元数据或包含不支持的正文"],
           ["413", "<code>PAYLOAD_TOO_LARGE</code>", "JSON 元数据请求体超过上限"],
           ["424", "<code>BOX_NOT_CONNECTED</code>", "用户 Box 未开通或库级凭证失效"],
           ["424", "<code>UPSTREAM_UNAVAILABLE</code>", "Box 暂时不可用或返回异常"],
           ["500", "<code>INTERNAL</code>", "未分类错误，不泄露内部细节"],
         ],
-      )}<p>错误响应使用统一 JSON 形状，包含稳定 code、可读 message 和 requestId；排障使用 requestId，不展示 Box 上游响应、Box 凭证或文件内容。</p>`,
+      )}<p>调用方应按 HTTP 状态和稳定的 <code>error.code</code> 分支，不要解析 <code>message</code>；排障时记录 <code>requestId</code>。Nova 不展示 Box 上游响应、Box 凭证或文件内容。</p>`,
     )}`,
     input,
   );

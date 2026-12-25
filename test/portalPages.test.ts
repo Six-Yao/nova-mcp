@@ -399,11 +399,21 @@ test("file delivery docs cover token, endpoints, upload fields and cleanup", () 
 
   assert.match(html, /X-Nova-File-Token/);
   assert.match(html, /nova-file:deliver/);
-  assert.match(html, /\/nova\/v1\/file-deliveries/);
+  assert.match(html, /https:\/\/nova\.example\/nova\/v1\/file-deliveries/);
+  assert.match(html, /201 Created/);
+  assert.match(html, /200 OK/);
+  assert.match(html, /204 No Content/);
+  assert.match(html, /deliveryId/);
+  assert.match(html, /upload\.url/);
+  assert.match(html, /download\.url/);
+  assert.match(html, /singleUse/);
+  assert.match(html, /没有 <code>ok<\/code>/);
+  assert.match(html, /本地 Agent/);
+  assert.match(html, /requestId/);
   assert.match(html, /255 字节/);
   assert.match(html, /parent_dir/);
   assert.match(html, /upload\.fields/);
-  assert.doesNotMatch(html, /\/complete/);
+  assert.doesNotMatch(html, /POST\s+\/complete/);
   assert.match(html, /重试租约/);
   assert.match(html, /415/);
   assert.match(html, /413/);

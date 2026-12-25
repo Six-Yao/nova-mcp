@@ -122,14 +122,24 @@ iat / exp（固定 5 分钟）
 
 ### 文件控制面
 
-所有端点位于 `/nova/v1/file-deliveries`，只接受元数据，不接受文件流、multipart、
-base64 或任意 URL。
+子 MCP 部署时需保存 Nova 公共 origin，即 `NOVA_PUBLIC_BASE_URL` 的 origin。Nova
+不会在工具请求或响应中另传 base URL。完整端点为：
 
-需要请求体的端点只接受 `application/json` 元数据。缺少必需字段、JSON 语法错误、
-JSON 不是对象或包含未声明字段时返回 `INVALID_INPUT`；非 JSON 的 `Content-Type`
-返回 `UNSUPPORTED_MEDIA_TYPE`，请求体超过元数据上限返回 `PAYLOAD_TOO_LARGE`。
+- `POST <NOVA_PUBLIC_BASE_URL>/nova/v1/file-deliveries`
+- `POST <NOVA_PUBLIC_BASE_URL>/nova/v1/file-deliveries/<deliveryId>/download`
+- `DELETE <NOVA_PUBLIC_BASE_URL>/nova/v1/file-deliveries/<deliveryId>`
 
-1. `POST /nova/v1/file-deliveries` 创建交付。请求只包含文件名：
+所有请求携带 `Authorization: Bearer <file token>`。创建请求还携带
+`Content-Type: application/json`；下载和删除端点不接受请求体。除 `204` 外，成功
+响应均直接返回顶层字段，没有 `ok`、`data` 或 `result` 包装；只有错误响应使用
+`error` 对象。控制面响应均带 `Cache-Control: private, no-store`。
+
+文件控制面只接受元数据，不接受文件流、multipart、base64 或任意 URL。需要请求体
+的端点只接受 `application/json` 元数据。缺少必需字段、JSON 语法错误、JSON 不是
+对象或包含未声明字段时返回 `INVALID_INPUT`；非 JSON 的 `Content-Type` 返回
+`UNSUPPORTED_MEDIA_TYPE`，请求体超过元数据上限返回 `PAYLOAD_TOO_LARGE`。
+
+1. `POST <NOVA_PUBLIC_BASE_URL>/nova/v1/file-deliveries` 创建交付。请求只包含文件名：
 
    ```json
    {
@@ -137,8 +147,8 @@ JSON 不是对象或包含未声明字段时返回 `INVALID_INPUT`；非 JSON �
    }
    ```
 
-   Nova 生成随机 `deliveryId`，在 Box 创建 `/nova-deliveries/<deliveryId>/` 并申请
-   目录级上传链接，返回：
+   Nova 生成随机、不透明的 `deliveryId`，在 Box 创建
+   `/nova-deliveries/<deliveryId>/` 并申请目录级上传链接，返回：
 
    ```json
    {
@@ -156,17 +166,37 @@ JSON 不是对象或包含未声明字段时返回 `INVALID_INPUT`；非 JSON �
    }
    ```
 
-   上传使用 `multipart/form-data`：先写入 `upload.fields` 中的全部字段，再把文件
-   写入 `file` 字段。`parent_dir` 必须随表单提交，Box 会用 token 内绑定的目录校验
-   它；上传链接不能读取、列举或覆盖同库其他内容。上传链接默认 1 小时过期，以 Box
-   实际配置为准。
+   响应字段：
 
-2. 子 MCP 用上传链接把文件直接传到 Box，文件字节不进入 Nova 请求。Nova 不跟踪
-   上传是否完成，也不校验文件是否存在、大小、名称或摘要；上传失败、过慢或文件名
-   变化由子 MCP、Box 和用户承担。
+   - `deliveryId`：后续下载和删除路径必须原样使用。
+   - `filename`：经 NFC 规范化并去除首尾空白后的文件名。
+   - `upload.url`：Box 目录级上传链接，直接向该绝对 URL 发起 multipart POST。
+   - `upload.method`：固定为 `POST`。
+   - `upload.formField`：文件字段名，当前固定为 `file`。
+   - `upload.fields`：必须原样写入 multipart 的全部表单字段，当前包含
+     `parent_dir`。
+   - `upload.expiresAt`：上传链接预期过期时间，ISO 8601；实际以 Box 配置为准。
 
-3. 子 MCP 调用 `POST /nova/v1/file-deliveries/<id>/download` 申请单文件下载链接。
-   Nova 按 `/nova-deliveries/<id>/<filename>` 向 Box 申请下载链接；Box 返回 404 时
+   创建响应只包含上传能力，不包含下载链接。Nova 不提供 `/complete` 或其他完成
+   确认端点。
+
+2. 子 MCP 用上传链接把文件直接传到 Box，文件字节不进入 Nova 请求：
+
+   - 向 `upload.url` 发送 `multipart/form-data` 请求；
+   - 把 `upload.fields` 中的每个键值作为普通表单字段提交。`parent_dir` 必须是
+     multipart 字段，不能只放 URL query，也不能改写为其他路径；
+   - 添加文件部分，字段名使用 `upload.formField`（当前为 `file`），文件部分的
+     filename 必须与创建响应中的 `filename` 完全一致；否则下载端点按声明路径查询
+     时会返回 `NOT_FOUND`；
+   - `upload.url` 已由 Box 授权，不要把 Nova 的 file token、Cookie 或其他认证头
+     发给 Box；
+   - Nova 不跟踪上传是否完成，也不校验文件是否存在、大小或摘要。上传失败、过慢或
+     文件名变化由子 MCP、Box 和用户承担；需要继续时新建交付并重新上传。
+
+3. 子 MCP 调用
+   `POST <NOVA_PUBLIC_BASE_URL>/nova/v1/file-deliveries/<deliveryId>/download`
+   申请单文件下载链接，不发送请求体。Nova 按
+   `/nova-deliveries/<deliveryId>/<filename>` 向 Box 申请下载链接；Box 返回 404 时
    映射为 `NOT_FOUND`，其他错误映射为公开错误，不转发上游正文。成功响应：
 
    ```json
@@ -182,14 +212,38 @@ JSON 不是对象或包含未声明字段时返回 `INVALID_INPUT`；非 JSON �
    }
    ```
 
-   下载链接可能单次有效，Nova 按单次有效处理；子 MCP 把 download 返回给本地 Agent，
-   Agent 直接下载，不经过 Nova，不应转发或重复使用链接。
+   响应字段：
 
-4. Agent 下载失败或链接过期时，子 MCP 再次调用下载申请接口，Nova 重新签发链接。
+   - `deliveryId`、`filename`：对应创建响应的交付 ID 和文件名。
+   - `download.url`：Box 单文件下载链接，交给本地 Agent 直接 GET。
+   - `download.method`：固定为 `GET`。
+   - `download.expiresAt`：链接预期过期时间，ISO 8601。
+   - `download.singleUse`：固定为 `true`，调用方按单次有效处理。
 
-5. `DELETE /nova/v1/file-deliveries/<id>` 结束交付并删除 Box 目录，成功后返回 204。
-   删除失败时交付立即停止服务，保留待清理状态并由后台重试。到期清理也会删除目录；
-   删除后上传链接因目标目录不存在而失效，下载链接随文件删除失效。
+   上传完成后即可调用该端点；在交付仍有效时可以重复调用以重新签发链接。交付在
+   创建 30 分钟后过期，过期后需重新创建交付并再次上传文件。
+
+4. Nova 只提供上述 HTTP 控制面，不提供名为下载的 MCP 工具，也不直接联系本地
+   Agent。子 MCP 应在自己的一个工具调用中依次完成创建、上传和申请下载链接，再把
+   `download.url` 作为普通 MCP 工具结果返回给本地 Agent：
+
+   ```text
+   已生成下载链接：
+   [Ch08.1 Graph - Representation and Traversal.pdf](https://box.nju.edu.cn/seafhttp/files/...)
+   有效期至：2026-12-22T02:05:00.000Z
+   ```
+
+   本地 Agent 直接对 `download.url` 发起 GET，不携带 file token、Nova Cookie 或
+   `Authorization`，也不经过 Nova。子 MCP 只应向本地 Agent 暴露下载所需的
+   `url`、`filename` 和 `expiresAt`，不要把 file token、上传链接或 `parent_dir`
+   放进工具结果。如果下载失败或链接过期且交付仍有效，子 MCP 再次调用下载端点；
+   每次返回的链接都应立即下载，不应缓存或重复使用。
+
+5. 子 MCP 下载完成或工具结束后，可以调用
+   `DELETE <NOVA_PUBLIC_BASE_URL>/nova/v1/file-deliveries/<deliveryId>` 结束交付并
+   删除 Box 目录，不发送请求体。成功返回 `204 No Content` 且响应体为空，不得解析
+   JSON。删除失败时交付立即停止服务，保留待清理状态并由后台重试。到期清理也会删除
+   目录；删除后上传链接因目标目录不存在而失效，下载链接随文件删除失效。
 
 ### 生命周期与清理
 
@@ -231,13 +285,26 @@ JSON 不是对象或包含未声明字段时返回 `INVALID_INPUT`；非 JSON �
   数据库、日志或审计。
 - 日志只记录 requestId、deliveryId、用户、principal、MCP、状态和错误码；
   不记录源 URL、文件名原文、文件内容、token、Cookie 或下载链接。
-- 统一错误形状沿用现有网关：
+- 统一错误形状沿用现有网关，固定为以下 JSON，没有其他包装：
+
+  ```json
+  {
+    "error": {
+      "code": "BOX_NOT_CONNECTED",
+      "message": "Box 文件交付尚未开通或授权已失效，请重新登录 Nova。",
+      "requestId": "3b8f2d2e-..."
+    }
+  }
+  ```
+
+  调用方按 HTTP 状态和稳定的 `error.code` 分支，不解析 `message`；排障时记录
+  `requestId`。
 
 | HTTP | code | 含义 |
 | --- | --- | --- |
 | 400 | `INVALID_INPUT` | 元数据缺失、JSON 格式或字段错误、请求体非法 |
 | 401 | `AUTH_REQUIRED` | file token 缺失、签名错误或过期 |
-| 403 | `ACCESS_DENIED` | 无 active 会话、安装已撤销或身份属性不满足 |
+| 403 | `ACCESS_DENIED` | 无 active 会话、安装已撤销、身份属性或 MCP 状态不满足 |
 | 403 | `SCOPE_REQUIRED` | 安装 scope 不含 `nova-file:deliver` |
 | 404 | `NOT_FOUND` | 交付不存在、已过期、不属于调用方或 Box 中无文件 |
 | 405 | `METHOD_NOT_ALLOWED` | 端点不支持该 HTTP 方法 |
